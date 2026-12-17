@@ -1,6 +1,8 @@
 package com.example.loglife.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
+import com.example.loglife.data.LogLifeDatabase
 import com.example.loglife.data.dao.EventInstanceDao
 import com.example.loglife.data.dao.EventInstanceWithType
 import com.example.loglife.data.dao.EventTypeStats
@@ -36,6 +38,7 @@ data class DeletedLog(val instance: EventInstance, val notes: List<Note>)
 @Singleton
 class EventInstanceRepository @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val database: LogLifeDatabase,
     private val eventInstanceDao: EventInstanceDao,
     private val planDao: PlanDao,
     private val noteDao: NoteDao
@@ -57,9 +60,19 @@ class EventInstanceRepository @Inject constructor(
      * the log fulfils it (any start route counts).
      */
     suspend fun insertEventInstance(eventInstance: EventInstance): Long {
-        val plan = findPendingPlan(eventInstance.eventTypeId, eventInstance.startTime)
-        val id = eventInstanceDao.insert(eventInstance.copy(planId = plan?.id))
-        if (plan != null) markPlanStarted(plan.id, id)
+        var fulfilledPlanId: Long? = null
+        val id = database.withTransaction {
+            val plan = eventInstance.planId?.let {
+                planDao.getById(it)?.takeIf { p -> p.status == PlanStatus.PENDING }
+            } ?: findPendingPlan(eventInstance.eventTypeId, eventInstance.startTime)
+            val insertedId = eventInstanceDao.insert(eventInstance.copy(planId = plan?.id ?: eventInstance.planId))
+            if (plan != null) {
+                planDao.update(plan.copy(status = PlanStatus.STARTED, startedLogId = insertedId))
+                fulfilledPlanId = plan.id
+            }
+            insertedId
+        }
+        fulfilledPlanId?.let { PlanReminders.cancel(context, it) }
         return id
     }
 
@@ -70,23 +83,46 @@ class EventInstanceRepository @Inject constructor(
     }
 
     /** Deletes a log; its notes go with it (foreign key cascade). Returns what is needed to undo. */
-    suspend fun deleteEventInstanceById(instanceId: Long): DeletedLog? {
-        val instance = eventInstanceDao.getEventInstanceById(instanceId) ?: return null
+    suspend fun deleteEventInstanceById(instanceId: Long): DeletedLog? = database.withTransaction {
+        val instance = eventInstanceDao.getEventInstanceById(instanceId) ?: return@withTransaction null
         val notes = noteDao.forLog(instanceId)
+        instance.planId?.let { pid ->
+            val plan = planDao.getById(pid)
+            if (plan != null && plan.startedLogId == instanceId) {
+                planDao.update(plan.copy(status = PlanStatus.PENDING, startedLogId = null))
+            }
+        }
         eventInstanceDao.deleteById(instanceId)
-        return DeletedLog(instance, notes)
+        DeletedLog(instance, notes)
     }
 
     /** Puts back a log deleted with [deleteEventInstanceById], notes included. */
     suspend fun restoreLog(deleted: DeletedLog) {
-        eventInstanceDao.insert(deleted.instance)
-        if (deleted.notes.isNotEmpty()) noteDao.insertAll(deleted.notes)
+        var fulfilledPlanId: Long? = null
+        database.withTransaction {
+            eventInstanceDao.insert(deleted.instance)
+            if (deleted.notes.isNotEmpty()) noteDao.insertAll(deleted.notes)
+            deleted.instance.planId?.let { pid ->
+                val plan = planDao.getById(pid)
+                if (plan != null && plan.status == PlanStatus.PENDING) {
+                    planDao.update(plan.copy(status = PlanStatus.STARTED, startedLogId = deleted.instance.id))
+                    fulfilledPlanId = pid
+                }
+            }
+        }
+        fulfilledPlanId?.let { PlanReminders.cancel(context, it) }
     }
 
-    /** Sets the start and (for sessions) end of a log. Overlaps are allowed. */
-    suspend fun updateTimes(instanceId: Long, start: Long, end: Long?, now: Long) {
-        val instance = eventInstanceDao.getEventInstanceById(instanceId) ?: return
+    /**
+     * Sets the start and (for sessions) end of a log. Overlaps are allowed.
+     * Returns false (and saves nothing) when the end is not after the start,
+     * or the start or end is in the future.
+     */
+    suspend fun updateTimes(instanceId: Long, start: Long, end: Long?, now: Long): Boolean {
+        if (start > now || (end != null && (end <= start || end > now))) return false
+        val instance = eventInstanceDao.getEventInstanceById(instanceId) ?: return false
         eventInstanceDao.update(instance.copy(startTime = start, endTime = end, updatedAt = now))
+        return true
     }
 
     // ---- Notes ----
@@ -112,19 +148,27 @@ class EventInstanceRepository @Inject constructor(
         policy: ConcurrentPolicy,
         planId: Long? = null
     ): SessionStart? {
-        val running = getRunningSessions()
-        if (running.any { it.eventInstance.eventTypeId == eventTypeId }) return null
-        if (policy == ConcurrentPolicy.STOP_OTHER) {
-            running.forEach { eventInstanceDao.update(it.eventInstance.copy(endTime = now, updatedAt = now)) }
+        var fulfilledPlanId: Long? = null
+        val result = database.withTransaction {
+            val running = getRunningSessions()
+            if (running.any { it.eventInstance.eventTypeId == eventTypeId }) return@withTransaction null
+            if (policy == ConcurrentPolicy.STOP_OTHER) {
+                running.forEach { eventInstanceDao.update(it.eventInstance.copy(endTime = now, updatedAt = now)) }
+            }
+            val plan = planId?.let { planDao.getById(it)?.takeIf { p -> p.status == PlanStatus.PENDING } }
+                ?: findPendingPlan(eventTypeId, now)
+            val id = eventInstanceDao.insert(
+                EventInstance(eventTypeId = eventTypeId, startTime = now, planId = plan?.id)
+            )
+            if (plan != null) {
+                planDao.update(plan.copy(status = PlanStatus.STARTED, startedLogId = id))
+                fulfilledPlanId = plan.id
+            }
+            val other = if (policy == ConcurrentPolicy.ASK) running.maxByOrNull { it.eventInstance.startTime } else null
+            SessionStart(id, other)
         }
-        val plan = planId?.let { planDao.getById(it)?.takeIf { p -> p.status == PlanStatus.PENDING } }
-            ?: findPendingPlan(eventTypeId, now)
-        val id = eventInstanceDao.insert(
-            EventInstance(eventTypeId = eventTypeId, startTime = now, planId = plan?.id)
-        )
-        if (plan != null) markPlanStarted(plan.id, id)
-        val other = if (policy == ConcurrentPolicy.ASK) running.maxByOrNull { it.eventInstance.startTime } else null
-        return SessionStart(id, other)
+        fulfilledPlanId?.let { PlanReminders.cancel(context, it) }
+        return result
     }
 
     /** Ends every running session of [eventTypeId] (used before archiving it). */

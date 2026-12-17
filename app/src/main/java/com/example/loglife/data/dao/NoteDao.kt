@@ -18,6 +18,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY createdAt")
     fun getAllFlow(): Flow<List<Note>>
 
+    @Query("SELECT * FROM notes ORDER BY createdAt")
+    suspend fun getAll(): List<Note>
+
     @Query("SELECT * FROM notes WHERE logId = :logId ORDER BY createdAt")
     suspend fun forLog(logId: Long): List<Note>
 

@@ -113,15 +113,12 @@ interface EventInstanceDao {
             et.createdAt AS type_createdAt, et.updatedAt AS type_updatedAt
         FROM event_instances ei
         JOIN event_types et ON ei.eventTypeId = et.id
-        WHERE ei.endTime IS NULL
+        WHERE ei.endTime IS NULL AND et.eventMode = 'DURATION'
         ORDER BY ei.startTime
     """)
     suspend fun getActiveDurationEvents(): List<EventInstanceWithType>
 
     // Reactive variant: widget -> app sync relies on this Flow.
-    // NOTE: endTime IS NULL matches both active durations AND instant events
-    // (instant events also store endTime = null). Callers that only want
-    // durations must filter by eventMode == DURATION.
     @Query("""
         SELECT
             ei.id, ei.eventTypeId, ei.startTime, ei.endTime, ei.note, ei.planId, ei.createdAt, ei.updatedAt,
@@ -132,7 +129,7 @@ interface EventInstanceDao {
             et.createdAt AS type_createdAt, et.updatedAt AS type_updatedAt
         FROM event_instances ei
         JOIN event_types et ON ei.eventTypeId = et.id
-        WHERE ei.endTime IS NULL
+        WHERE ei.endTime IS NULL AND et.eventMode = 'DURATION'
         ORDER BY ei.startTime
     """)
     fun getActiveDurationEventsFlow(): Flow<List<EventInstanceWithType>>

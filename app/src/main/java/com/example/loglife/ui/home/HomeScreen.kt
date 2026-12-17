@@ -21,9 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +81,7 @@ import com.example.loglife.ui.theme.HomeSnackbarAction
 import com.example.loglife.ui.theme.HomeStopTile
 import com.example.loglife.ui.theme.HomeSurface
 import com.example.loglife.ui.theme.JetBrainsMonoFamily
+import com.example.loglife.ui.theme.LightPalette
 import com.example.loglife.ui.theme.LoglifeTheme
 import com.example.loglife.ui.theme.categoryColor
 import com.example.loglife.viewmodel.MainViewModel
@@ -89,6 +92,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.example.loglife.ui.history.HistoryPeriod
+import com.example.loglife.ui.history.PeriodSwitcher
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.loglife.util.formatClock
 import com.example.loglife.util.formatDurationShort
 import com.example.loglife.util.formatElapsedLong
@@ -103,10 +110,14 @@ fun HomeScreen(
     fixEndInstanceId: Long? = null,
     onFixEndHandled: () -> Unit = {},
     onOpenEventStats: (Long) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenPeriod: (HistoryPeriod) -> Unit = {},
     viewModel: MainViewModel = hiltViewModel()
 ) {
+    val haptics = LocalHapticFeedback.current
     val activeEvents by viewModel.activeEvents.collectAsStateWithLifecycle()
     val todayEvents by viewModel.todayEvents.collectAsStateWithLifecycle()
+    val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
     val plans by viewModel.plannedToday.collectAsStateWithLifecycle()
     val noteCounts by viewModel.noteCounts.collectAsStateWithLifecycle()
     val notesByLog by viewModel.notesByLog.collectAsStateWithLifecycle()
@@ -114,6 +125,7 @@ fun HomeScreen(
     val eventTypes by viewModel.events.collectAsStateWithLifecycle()
     var logSheetOpen by rememberSaveable { mutableStateOf(false) }
     var planOpen by rememberSaveable { mutableStateOf(false) }
+    var selectedPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedLogId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editingLogId by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
@@ -124,10 +136,12 @@ fun HomeScreen(
         }
     }
 
-    val now by produceState(System.currentTimeMillis()) {
+    val tickEverySecond = activeEvents.isNotEmpty()
+    val now by produceState(System.currentTimeMillis(), tickEverySecond) {
         while (true) {
             value = System.currentTimeMillis()
-            delay(1_000 - value % 1_000)
+            val step = if (tickEverySecond) 1_000L else 60_000L
+            delay(step - value % step)
         }
     }
     val date = remember(now / 60_000) {
@@ -136,26 +150,38 @@ fun HomeScreen(
     LaunchedEffect(date) { viewModel.onDayChanged(date) }
 
     val state = remember(todayEvents, activeEvents, noteCounts) {
-        buildHomeUiState(todayEvents, activeEvents, noteCounts)
+        buildHomeUiState(todayEvents.orEmpty(), activeEvents, noteCounts)
     }
 
     HomeScreenContent(
         state = state,
         date = date,
         now = now,
-        onStop = viewModel::stopDurationEvent,
+        onStop = {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            viewModel.stopDurationEvent(it)
+        },
         onLogSomething = { logSheetOpen = true },
         onSeeYesterday = onSeeYesterday,
         modifier = modifier,
         plans = plans,
-        onStartPlan = viewModel::startPlan,
+        onStartPlan = {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            viewModel.startPlan(it)
+        },
+        onOpenPlan = { selectedPlanId = it.plan.id },
         onPlan = { planOpen = true },
         onOpenLog = { selectedLogId = it.instanceId },
         onEditLog = { editingLogId = it.instanceId },
         onDeleteLog = { viewModel.deleteLog(it.instanceId, it.name) },
         undo = undo,
         onUndo = viewModel::undoDelete,
-        onDismissUndo = viewModel::dismissUndo
+        onDismissUndo = viewModel::dismissUndo,
+        loading = todayEvents == null,
+        loadFailed = loadFailed,
+        onRetry = viewModel::retryLoad,
+        onOpenSettings = onOpenSettings,
+        onOpenPeriod = onOpenPeriod
     )
 
     if (logSheetOpen) LogSheet(onDismiss = { logSheetOpen = false })
@@ -187,13 +213,24 @@ fun HomeScreen(
     if (editing != null) {
         EditTimeSheet(
             item = editing,
-            dayLogs = todayEvents,
+            dayLogs = todayEvents.orEmpty(),
             onDismiss = { editingLogId = null },
             onSave = { start, end ->
                 scope.launch {
                     if (viewModel.saveTimes(editing.instanceId, start, end)) editingLogId = null
                 }
             }
+        )
+    }
+
+    plans.firstOrNull { it.plan.id == selectedPlanId }?.let { item ->
+        val id = item.plan.id
+        PlanActionsDialog(
+            item = item,
+            onStart = { viewModel.startPlan(id); selectedPlanId = null },
+            onSkip = { viewModel.skipPlan(id); selectedPlanId = null },
+            onStopRepeating = { viewModel.stopRepeating(id); selectedPlanId = null },
+            onDismiss = { selectedPlanId = null }
         )
     }
 
@@ -237,17 +274,24 @@ fun HomeScreenContent(
     modifier: Modifier = Modifier,
     plans: List<PlanWithType> = emptyList(),
     onStartPlan: (Long) -> Unit = {},
+    onOpenPlan: (PlanWithType) -> Unit = {},
     onPlan: () -> Unit = {},
     onOpenLog: (LoggedItem) -> Unit = {},
     onEditLog: (LoggedItem) -> Unit = {},
     onDeleteLog: (LoggedItem) -> Unit = {},
     undo: UndoDelete? = null,
     onUndo: () -> Unit = {},
-    onDismissUndo: (Long) -> Unit = {}
+    onDismissUndo: (Long) -> Unit = {},
+    loading: Boolean = false,
+    loadFailed: Boolean = false,
+    onRetry: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenPeriod: (HistoryPeriod) -> Unit = {}
 ) {
     val primary = state.running.firstOrNull()
     val secondary = state.running.drop(1)
-    val showRunning = state.running.isNotEmpty() || state.logged.isEmpty()
+    // While today's logs load, show only what's running so "Nothing running" and "A blank day" never flash.
+    val showRunning = state.running.isNotEmpty() || (!loading && !loadFailed && state.logged.isEmpty())
 
     // Only one logged row can be revealed at a time; scrolling closes it.
     var revealedId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -270,14 +314,22 @@ fun HomeScreenContent(
             .fillMaxSize()
             .background(HomeBackground)
     ) {
-        LazyColumn(
+    LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp)
         ) {
-            item(key = "header") { Header(date) }
+            item(key = "header") { Header(date, onOpenSettings) }
+            // Today is the Day stop; the other periods open History, same as pinching out.
+            item(key = "periods") {
+                PeriodSwitcher(
+                    selected = HistoryPeriod.DAY,
+                    onSelect = { if (it != HistoryPeriod.DAY) onOpenPeriod(it) },
+                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                )
+            }
 
             if (showRunning) {
                 item(key = "running-label") {
@@ -304,17 +356,18 @@ fun HomeScreenContent(
                 }
             }
 
-            item(key = "planned") {
+            if (!loading) item(key = "planned") {
                 PlannedSection(
                     plans = plans,
                     now = now,
                     onStart = onStartPlan,
                     onPlan = onPlan,
+                    onOpen = onOpenPlan,
                     modifier = Modifier.padding(top = 20.dp)
                 )
             }
 
-            item(key = "logged-label") {
+            if (!loading) item(key = "logged-label") {
                 LoggedHeader(
                     count = state.logged.size,
                     totalMillis = state.totalLoggedMillis,
@@ -322,8 +375,10 @@ fun HomeScreenContent(
                 )
             }
 
-            if (state.logged.isEmpty()) {
-                item(key = "empty") { BlankDay(onSeeYesterday) }
+            if (loadFailed) {
+                item(key = "load-failed") { LoadFailed("Couldn't read today's logs", onRetry) }
+            } else if (state.logged.isEmpty()) {
+                if (!loading) item(key = "empty") { BlankDay(onSeeYesterday) }
             } else {
                 items(state.logged, key = { "logged-${it.instanceId}" }) { item ->
                     SwipeableLogRow(
@@ -344,6 +399,7 @@ fun HomeScreenContent(
                 }
             }
         }
+
 
         undo?.let { pending ->
             LaunchedEffect(pending.id) {
@@ -379,11 +435,16 @@ private const val UNDO_WINDOW_MILLIS = 5_000L
 private val headerDateFormatter = DateTimeFormatter.ofPattern("EEEE · d MMMM", Locale.getDefault())
 
 @Composable
-private fun Header(date: LocalDate) {
-    Column {
-        Text(headerDateFormatter.format(date), style = text(12.sp, FontWeight.Medium, HomeInkSecondary))
-        Spacer(Modifier.height(2.dp))
-        Text("Today", style = text(32.sp, FontWeight.Bold, HomeInk))
+private fun Header(date: LocalDate, onOpenSettings: () -> Unit) {
+    Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(headerDateFormatter.format(date), style = text(13.sp, FontWeight.Medium, HomeInkSecondary))
+            Spacer(Modifier.height(2.dp))
+            Text("Today", style = text(32.sp, FontWeight.Bold, HomeInk))
+        }
+        IconButton(onClick = onOpenSettings) {
+            Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = HomeInkSecondary)
+        }
     }
 }
 
@@ -394,7 +455,7 @@ internal fun SectionLabel(text: String, live: Boolean, modifier: Modifier = Modi
             Dot(HomeLiveDot, 6.dp)
             Spacer(Modifier.width(6.dp))
         }
-        Text(text.uppercase(), style = text(11.sp, FontWeight.SemiBold, HomeInkSecondary, letterSpacing = 1.sp))
+        Text(text, style = text(13.sp, FontWeight.SemiBold, HomeInkSecondary))
     }
 }
 
@@ -406,7 +467,7 @@ private fun LoggedHeader(count: Int, totalMillis: Long, modifier: Modifier = Mod
             append(if (count == 1) "1 log" else "$count logs")
             if (totalMillis >= 60_000) append(" · ").append(formatDurationShort(totalMillis))
         }
-        Text(summary, style = mono(11.sp, color = HomeInkSecondary))
+        Text(summary, style = mono(12.sp, color = HomeInkSecondary))
     }
 }
 
@@ -446,7 +507,7 @@ private fun PrimaryRunningCard(item: RunningItem, now: Long, onStop: () -> Unit)
                 }.joinToString(" · ")
                 Text(
                     subtitle,
-                    style = text(11.sp, color = Color.White.copy(alpha = 0.65f)),
+                    style = text(12.sp, color = Color.White.copy(alpha = 0.75f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -460,9 +521,9 @@ private fun PrimaryRunningCard(item: RunningItem, now: Long, onStop: () -> Unit)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StopSquare(HomeInk)
+                StopSquare(LightPalette.ink)
                 Spacer(Modifier.width(8.dp))
-                Text("Stop", style = text(14.sp, FontWeight.SemiBold, HomeInk))
+                Text("Stop", style = text(14.sp, FontWeight.SemiBold, LightPalette.ink))
             }
         }
     }
@@ -495,7 +556,7 @@ private fun SecondaryRunningRow(item: RunningItem, now: Long, onStop: () -> Unit
                 append("since ${formatClock(item.startTime)}")
                 item.duringName?.let { append(" · during $it") }
             },
-            style = text(11.sp, color = HomeInkSecondary),
+            style = text(12.sp, color = HomeInkSecondary),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -570,7 +631,7 @@ private fun LoggedRow(item: LoggedItem) {
             )
             Text(
                 loggedSubtitle(item),
-                style = text(11.sp, color = HomeInkSecondary),
+                style = text(12.sp, color = HomeInkSecondary),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -601,6 +662,32 @@ private fun loggedSubtitle(item: LoggedItem) = buildAnnotatedString {
         append("during ")
         withStyle(SpanStyle(color = categoryColor(item.duringCategory))) { append("● ") }
         withStyle(SpanStyle(color = HomeInk)) { append(name) }
+    }
+}
+
+@Composable
+internal fun LoadFailed(title: String, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 40.dp, start = 24.dp, end = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(title, style = text(15.sp, FontWeight.SemiBold, HomeInk))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "The app couldn't read its database. Try again; if it keeps happening, restart the app.",
+            style = text(13.sp, color = HomeInkSecondary, textAlign = TextAlign.Center)
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Try again",
+            style = text(13.sp, FontWeight.SemiBold, SheetLink).copy(textDecoration = TextDecoration.Underline),
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onRetry)
+                .padding(4.dp)
+        )
     }
 }
 

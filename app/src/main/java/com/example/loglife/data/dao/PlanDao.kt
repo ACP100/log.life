@@ -15,8 +15,14 @@ interface PlanDao {
     @Insert
     suspend fun insert(plan: Plan): Long
 
+    @Insert
+    suspend fun insertAll(plans: List<Plan>)
+
     @Update
     suspend fun update(plan: Plan)
+
+    @Query("SELECT * FROM plans ORDER BY plannedAt")
+    suspend fun getAll(): List<Plan>
 
     @Query("SELECT * FROM plans WHERE id = :planId")
     suspend fun getById(planId: Long): Plan?
@@ -31,7 +37,7 @@ interface PlanDao {
             et.createdAt AS type_createdAt, et.updatedAt AS type_updatedAt
         FROM plans p
         JOIN event_types et ON p.eventId = et.id
-        WHERE p.status = 'PENDING' AND p.plannedAt >= :start AND p.plannedAt < :end
+        WHERE p.status = 'PENDING' AND et.archived = 0 AND p.plannedAt >= :start AND p.plannedAt < :end
         ORDER BY p.plannedAt
     """)
     fun getPendingBetweenFlow(start: Long, end: Long): Flow<List<PlanWithType>>

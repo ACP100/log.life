@@ -59,12 +59,12 @@ class NavigationViewModel : ViewModel() {
         _fixEndRequest.value = null
     }
 
-    // Navigation items for the floating edge navigation
+    // Top-level destinations shown in the bottom navigation bar
     val navigationItems = listOf(
         NavigationItem(
             icon = Icons.Default.Home,
-            label = "Home",
-            contentDescription = "Go to home dashboard",
+            label = "Today",
+            contentDescription = "Go to today",
             destination = HomeDestination
         ),
         NavigationItem(
@@ -97,6 +97,17 @@ class NavigationViewModel : ViewModel() {
                     else -> stack + destination
                 }
             }
+        }
+    }
+
+    /**
+     * Bottom-bar tab: go to the tab's root with Home underneath, so back from a
+     * tab returns to Today and then exits. Re-tapping a tab pops to its root.
+     */
+    fun selectTab(destination: Destination) {
+        viewModelScope.launch {
+            _backStack.value = if (destination == HomeDestination) listOf(HomeDestination)
+            else listOf(HomeDestination, destination)
         }
     }
 

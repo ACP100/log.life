@@ -43,7 +43,7 @@ class TodayStatsWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { render(context, appWidgetManager, it) }
+        renderAll(context, appWidgetManager, appWidgetIds, goAsync())
         super.onUpdate(context, appWidgetManager, appWidgetIds)
     }
 
@@ -53,22 +53,33 @@ class TodayStatsWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle
     ) {
-        render(context, appWidgetManager, appWidgetId)
+        renderAll(context, appWidgetManager, intArrayOf(appWidgetId), goAsync())
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
     }
 
-    private fun render(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
+    private fun renderAll(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+        pending: PendingResult?
+    ) {
         CoroutineScope(Dispatchers.IO).launch {
-            val views = try {
-                buildViews(context, appWidgetManager, appWidgetId)
-            } catch (e: Exception) {
-                Log.w(TAG, "render failed", e)
-                RemoteViews(context.packageName, R.layout.today_widget)
-            }
             try {
-                appWidgetManager.updateAppWidget(appWidgetId, views)
-            } catch (e: Exception) {
-                Log.w(TAG, "update failed", e)
+                appWidgetIds.forEach { appWidgetId ->
+                    val views = try {
+                        buildViews(context, appWidgetManager, appWidgetId)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "render failed", e)
+                        RemoteViews(context.packageName, R.layout.today_widget)
+                    }
+                    try {
+                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "update failed", e)
+                    }
+                }
+            } finally {
+                pending?.finish()
             }
         }
     }

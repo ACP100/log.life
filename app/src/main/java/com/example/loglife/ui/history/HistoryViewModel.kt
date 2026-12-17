@@ -2,12 +2,14 @@ package com.example.loglife.ui.history
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.loglife.data.dao.EventInstanceWithType
 import com.example.loglife.data.model.EventMode
 import com.example.loglife.data.model.EventType
 import com.example.loglife.data.repository.EventInstanceRepository
 import com.example.loglife.data.repository.EventTypeRepository
 import com.example.loglife.data.settings.AppSettingsRepository
 import com.example.loglife.ui.widgets.WidgetSync
+import com.example.loglife.viewmodel.UndoDelete
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -115,15 +118,24 @@ class HistoryViewModel @Inject constructor(
     private val _selection = MutableStateFlow(HistorySelection(HistoryPeriod.DAY, LocalDate.now()))
     val selection: StateFlow<HistorySelection> = _selection.asStateFlow()
 
-    private val logs: Flow<Pair<HistorySelection, List<HistoryLog>>> = combine(_selection, firstDayFlow) { s, day -> s to day }
+    private val reload = MutableStateFlow(0)
+
+    private val _loadFailed = MutableStateFlow(false)
+    /** True when the period's logs could not be read; the screen says so instead of showing an empty period. */
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+
+    fun retryLoad() { reload.value++ }
+
+    private val logs: Flow<Pair<HistorySelection, List<HistoryLog>>> = combine(_selection, firstDayFlow, reload) { s, day, _ -> s to day }
         .map { (selection, day) -> selection to loadRange(selection.period, selection.anchor, day) }
         .flatMapLatest { (selection, range) ->
             instanceRepository.getEventInstancesWithTypeOverlapping(
                 range.first.startMillis(zone),
                 range.endExclusive.startMillis(zone)
-            ).map { rows -> selection to rows.map { it.toHistoryLog() } }
+            )
+                .map { rows -> _loadFailed.value = false; selection to rows.map { it.toHistoryLog() } }
+                .catch { _loadFailed.value = true; emit(selection to emptyList()) }
         }
-        .catch { emit(_selection.value to emptyList()) }
 
     val state: StateFlow<HistoryUiState?> = combine(logs, minuteTicker()) { (selection, rows), now ->
         buildHistoryUiState(selection, rows, now, zone, firstDay)
@@ -144,6 +156,43 @@ class HistoryViewModel @Inject constructor(
     fun show(period: HistoryPeriod, date: LocalDate) = _selection.update { it.copy(period = period, anchor = date) }
 
     fun setFilter(typeId: Long?) = _selection.update { it.copy(filterTypeId = typeId) }
+
+    // ---- Editing a past day's logs (same rules as Today) ----
+
+    private val _undo = MutableStateFlow<UndoDelete?>(null)
+    val undo: StateFlow<UndoDelete?> = _undo.asStateFlow()
+    private var undoCounter = 0L
+
+    /** Logs overlapping [day], for the edit sheet's neighbours and overlap warning. */
+    suspend fun logsOn(day: LocalDate): List<EventInstanceWithType> = withContext(Dispatchers.IO) {
+        instanceRepository.getEventInstancesWithTypeOverlappingSync(day.startMillis(zone), day.plusDays(1).startMillis(zone))
+    }
+
+    suspend fun saveTimes(instanceId: Long, start: Long, end: Long?): Boolean = withContext(Dispatchers.IO) {
+        instanceRepository.updateTimes(instanceId, start, end, System.currentTimeMillis())
+            .also { if (it) WidgetSync.requestRefresh() }
+    }
+
+    fun deleteLog(instanceId: Long, eventName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = instanceRepository.deleteEventInstanceById(instanceId) ?: return@launch
+            _undo.value = UndoDelete(++undoCounter, deleted, eventName)
+            WidgetSync.requestRefresh()
+        }
+    }
+
+    fun undoDelete() {
+        val pending = _undo.value ?: return
+        _undo.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            instanceRepository.restoreLog(pending.deleted)
+            WidgetSync.requestRefresh()
+        }
+    }
+
+    fun dismissUndo(id: Long) {
+        if (_undo.value?.id == id) _undo.value = null
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -168,7 +217,7 @@ class EventDetailViewModel @Inject constructor(
             val rows = instanceRepository.getEventInstancesWithTypeOverlapping(
                 range.first.startMillis(zone),
                 range.endExclusive.startMillis(zone)
-            )
+            ).catch { emit(emptyList()) }
             combine(rows, eventTypes, minuteTicker()) { list, types, now ->
                 val type = types.firstOrNull { it.id == id } ?: return@combine null
                 buildEventDetailState(
@@ -183,9 +232,8 @@ class EventDetailViewModel @Inject constructor(
                     now = now,
                     zone = zone
                 )
-            }
+            }.catch { emit(null) }
         }
-        .catch { emit(null) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 

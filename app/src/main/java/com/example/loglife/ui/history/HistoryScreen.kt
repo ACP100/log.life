@@ -1,6 +1,9 @@
 package com.example.loglife.ui.history
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import com.example.loglife.ui.components.zoomDepth
+import com.example.loglife.ui.components.zoomTransition
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +25,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.example.loglife.data.dao.EventInstanceWithType
+import com.example.loglife.ui.home.EditTimeSheet
+import com.example.loglife.ui.home.HomeSnackbar
+import com.example.loglife.ui.home.LoggedItem
+import com.example.loglife.ui.home.LoadFailed
+import com.example.loglife.ui.home.REVEAL_NONE
+import com.example.loglife.ui.home.SwipeableLogRow
+import com.example.loglife.viewmodel.UndoDelete
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +81,10 @@ fun HistoryScreen(
     viewModel: HistoryViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val undo by viewModel.undo.collectAsStateWithLifecycle()
+    val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val scope = rememberCoroutineScope()
     HistoryScreenContent(
         state = state,
         onPeriod = viewModel::setPeriod,
@@ -68,9 +92,45 @@ fun HistoryScreen(
         onOpenDay = { viewModel.show(HistoryPeriod.DAY, it) },
         onFilter = viewModel::setFilter,
         onOpenEvent = onOpenEvent,
-        modifier = modifier
+        modifier = modifier,
+        onEditRow = { editingId = it.id },
+        onDeleteRow = { viewModel.deleteLog(it.id, it.name) },
+        undo = undo,
+        onUndo = viewModel::undoDelete,
+        onDismissUndo = viewModel::dismissUndo,
+        loadFailed = loadFailed,
+        onRetry = viewModel::retryLoad
     )
+
+    val day = (state?.content as? HistoryContent.Day)?.state
+    val editing = day?.rows?.firstOrNull { it.id == editingId }
+    if (editing != null) {
+        val anchor = state!!.selection.anchor
+        val dayLogs by produceState(emptyList<EventInstanceWithType>(), anchor, editing.id) {
+            value = viewModel.logsOn(anchor)
+        }
+        EditTimeSheet(
+            item = editing.toLoggedItem(),
+            dayLogs = dayLogs,
+            onDismiss = { editingId = null },
+            onSave = { start, end ->
+                scope.launch { if (viewModel.saveTimes(editing.id, start, end)) editingId = null }
+            }
+        )
+    }
 }
+
+private fun DayRow.toLoggedItem() = LoggedItem(
+    instanceId = id,
+    eventTypeId = typeId,
+    name = name,
+    category = category,
+    startTime = start,
+    endTime = if (isRunning) null else end,
+    isDuration = isSession,
+    duringName = duringName,
+    duringCategory = duringCategory
+)
 
 @Composable
 fun HistoryScreenContent(
@@ -80,40 +140,95 @@ fun HistoryScreenContent(
     onOpenDay: (LocalDate) -> Unit,
     onFilter: (Long?) -> Unit,
     onOpenEvent: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onEditRow: (DayRow) -> Unit = {},
+    onDeleteRow: (DayRow) -> Unit = {},
+    undo: UndoDelete? = null,
+    onUndo: () -> Unit = {},
+    onDismissUndo: (Long) -> Unit = {},
+    loadFailed: Boolean = false,
+    onRetry: () -> Unit = {}
 ) {
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(HomeBackground),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 32.dp)
-    ) {
-        if (state == null) return@LazyColumn
-        val period = state.selection.period
-        item(key = "header") {
-            HistoryHeader(
-                subtitle = state.title.subtitle,
-                title = state.title.title,
-                hasNext = state.hasNext,
-                onPrevious = { onStep(-1) },
-                onNext = { onStep(1) },
-                previousLabel = "Previous ${period.label.lowercase()}",
-                nextLabel = "Next ${period.label.lowercase()}"
-            )
+    // Only one day row can be revealed at a time.
+    var revealedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var revealDirection by rememberSaveable { mutableIntStateOf(REVEAL_NONE) }
+    val swipe = DaySwipe(
+        revealFor = { id -> if (revealedId == id) revealDirection else REVEAL_NONE },
+        setReveal = { id, direction ->
+            revealedId = if (direction == REVEAL_NONE) null else id
+            revealDirection = direction
+        },
+        onEdit = onEditRow,
+        onDelete = onDeleteRow
+    )
+    Column(modifier.fillMaxSize().background(HomeBackground)) {
+    // Changing the period zooms; stepping or a minute tick updates in place.
+    AnimatedContent(
+        targetState = state,
+        contentKey = { it?.selection?.period },
+        transitionSpec = {
+            zoomTransition(initialState?.let { zoomDepth(it.selection.period) }, targetState?.let { zoomDepth(it.selection.period) })
+        },
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+        label = "history-zoom"
+    ) { shown ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 32.dp)
+        ) {
+            if (shown == null) return@LazyColumn
+            val period = shown.selection.period
+            item(key = "header") {
+                HistoryHeader(
+                    subtitle = shown.title.subtitle,
+                    title = shown.title.title,
+                    hasNext = shown.hasNext,
+                    onPrevious = { onStep(-1) },
+                    onNext = { onStep(1) },
+                    previousLabel = "Previous ${period.label.lowercase()}",
+                    nextLabel = "Next ${period.label.lowercase()}"
+                )
+            }
+            item(key = "switcher") { PeriodSwitcher(period, onPeriod, Modifier.padding(top = 16.dp, bottom = 8.dp)) }
+            if (loadFailed) item(key = "load-failed") { LoadFailed("Couldn't read these logs", onRetry) }
+            else when (val content = shown.content) {
+                is HistoryContent.Day -> dayItems(content.state, swipe)
+                is HistoryContent.Week -> weekItems(content.state, onOpenDay)
+                is HistoryContent.Month -> monthItems(content.state, shown.firstDay, onOpenDay)
+                is HistoryContent.Year -> yearItems(content.state, onFilter, onOpenEvent, onOpenDay)
+            }
         }
-        item(key = "switcher") { PeriodSwitcher(period, onPeriod, Modifier.padding(top = 16.dp, bottom = 8.dp)) }
-        when (val content = state.content) {
-            is HistoryContent.Day -> dayItems(content.state)
-            is HistoryContent.Week -> weekItems(content.state, onOpenDay)
-            is HistoryContent.Month -> monthItems(content.state, state.firstDay, onOpenDay)
-            is HistoryContent.Year -> yearItems(content.state, onFilter, onOpenEvent, onOpenDay)
+    }
+    undo?.let { pending ->
+        LaunchedEffect(pending.id) {
+            delay(UNDO_WINDOW_MILLIS)
+            onDismissUndo(pending.id)
         }
+        HomeSnackbar(
+            message = "${pending.eventName} log deleted",
+            actionLabel = "Undo",
+            onAction = onUndo,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+        )
+    }
     }
 }
 
+private const val UNDO_WINDOW_MILLIS = 5_000L
+
+/** Swipe state and actions for the Day view's rows (same gestures as Today). */
+private class DaySwipe(
+    val revealFor: (Long) -> Int,
+    val setReveal: (Long, Int) -> Unit,
+    val onEdit: (DayRow) -> Unit,
+    val onDelete: (DayRow) -> Unit
+)
+
 // ---- Day ----
 
-private fun LazyListScope.dayItems(day: DayState) {
+private fun LazyListScope.dayItems(day: DayState, swipe: DaySwipe) {
     item(key = "day-label") {
         val count = day.rows.size
         val summary = buildString {
@@ -125,7 +240,23 @@ private fun LazyListScope.dayItems(day: DayState) {
     if (day.rows.isEmpty()) {
         item(key = "day-empty") { EmptyNote("Nothing logged this day.") }
     } else {
-        items(day.rows, key = { "day-${it.id}" }) { DayRowView(it) }
+        items(day.rows, key = { "day-${it.id}" }) { row ->
+            SwipeableLogRow(
+                name = row.name,
+                time = formatClock(row.start),
+                reveal = swipe.revealFor(row.id),
+                onRevealChange = { swipe.setReveal(row.id, it) },
+                onTap = { swipe.onEdit(row) },
+                onEdit = {
+                    swipe.setReveal(row.id, REVEAL_NONE)
+                    swipe.onEdit(row)
+                },
+                onDelete = {
+                    swipe.setReveal(row.id, REVEAL_NONE)
+                    swipe.onDelete(row)
+                }
+            ) { DayRowView(row) }
+        }
     }
 }
 

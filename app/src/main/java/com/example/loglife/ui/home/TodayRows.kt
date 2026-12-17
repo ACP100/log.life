@@ -19,7 +19,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,10 +54,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import com.example.loglife.data.dao.PlanWithType
+import com.example.loglife.data.repository.repeatDayNames
 import com.example.loglife.ui.theme.HomeAccent
 import com.example.loglife.ui.theme.HomeBackground
 import com.example.loglife.ui.theme.HomeDestructive
 import com.example.loglife.ui.theme.HomeInk
+import com.example.loglife.ui.theme.HomeInkFill
 import com.example.loglife.ui.theme.HomeInkSecondary
 import com.example.loglife.ui.theme.SheetLink
 import com.example.loglife.ui.theme.HomeSurface
@@ -153,7 +157,7 @@ internal fun SwipeableLogRow(
             RevealButton(
                 icon = { Icon(Icons.Filled.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) },
                 label = editLabel,
-                color = HomeInk,
+                color = HomeInkFill,
                 rowHeight = rowHeight,
                 alignEnd = false,
                 onClick = onEdit,
@@ -250,7 +254,8 @@ internal fun PlannedSection(
     now: Long,
     onStart: (Long) -> Unit,
     onPlan: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpen: (PlanWithType) -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -278,7 +283,7 @@ internal fun PlannedSection(
                     if (index > 0) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(SheetEmptyMini).padding(start = 56.dp))
                     }
-                    PlannedRow(item, now, onStart = { onStart(item.plan.id) })
+                    PlannedRow(item, now, onStart = { onStart(item.plan.id) }, onOpen = { onOpen(item) })
                 }
             }
         }
@@ -286,7 +291,7 @@ internal fun PlannedSection(
 }
 
 @Composable
-private fun PlannedRow(item: PlanWithType, now: Long, onStart: () -> Unit) {
+private fun PlannedRow(item: PlanWithType, now: Long, onStart: () -> Unit, onOpen: () -> Unit) {
     val plannedAt = item.plan.plannedAt
     val late = plannedAt <= now
     val lateMinutes = ((now - plannedAt) / 60_000L).coerceAtLeast(0L)
@@ -300,6 +305,7 @@ private fun PlannedRow(item: PlanWithType, now: Long, onStart: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = "Plan options", onClick = onOpen)
             .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -335,6 +341,35 @@ private fun PlannedRow(item: PlanWithType, now: Long, onStart: () -> Unit) {
             }
         }
     }
+}
+
+/** Options for a planned row: start it now, skip it, or end its repeats. */
+@Composable
+internal fun PlanActionsDialog(
+    item: PlanWithType,
+    onStart: () -> Unit,
+    onSkip: () -> Unit,
+    onStopRepeating: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val repeats = item.plan.repeatDayNames
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${item.eventType.name} at ${formatClock(item.plan.plannedAt)}", style = text(17.sp, FontWeight.SemiBold)) },
+        text = {
+            Text(
+                if (repeats.isEmpty()) "Planned for today." else "Repeats every $repeats.",
+                style = text(14.sp, color = HomeInkSecondary)
+            )
+        },
+        confirmButton = { TextButton(onClick = onStart) { Text("Start now") } },
+        dismissButton = {
+            Row {
+                if (repeats.isNotEmpty()) TextButton(onClick = onStopRepeating) { Text("Stop repeating") }
+                TextButton(onClick = onSkip) { Text(if (repeats.isEmpty()) "Remove" else "Skip today") }
+            }
+        }
+    )
 }
 
 /** A 2 px dashed outline in the event colour: "planned, not yet started". */

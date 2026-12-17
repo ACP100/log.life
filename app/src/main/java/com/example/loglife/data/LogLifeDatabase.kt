@@ -1,6 +1,8 @@
 package com.example.loglife.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -16,8 +18,6 @@ import com.example.loglife.data.model.EventType
 import com.example.loglife.data.model.Note
 import com.example.loglife.data.model.Plan
 import com.example.loglife.util.DefaultEventTypes
-import kotlinx.coroutines.runBlocking
-import java.util.concurrent.Executors
 
 /**
  * Room database for the life logging app.
@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
 @Database(
     entities = [EventType::class, EventInstance::class, Note::class, Plan::class],
     version = 5,
-    exportSchema = false
+    exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class LogLifeDatabase : RoomDatabase() {
@@ -85,30 +85,41 @@ abstract class LogLifeDatabase : RoomDatabase() {
             }
         }
 
-        private fun buildDatabase(context: Context): LogLifeDatabase {
+        internal fun buildDatabase(context: Context, name: String = "loglife_database"): LogLifeDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 LogLifeDatabase::class.java,
-                "loglife_database"
+                name
             )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
-                        Executors.newSingleThreadExecutor().execute {
-                            try {
-                                val database = getInstance(context)
-                                val defaultTypes = DefaultEventTypes.getDefaultEventTypes()
-                                runBlocking {
-                                    database.eventTypeDao().insertAll(defaultTypes)
+                        db.beginTransaction()
+                        try {
+                            DefaultEventTypes.getDefaultEventTypes().forEach { type ->
+                                val values = ContentValues().apply {
+                                    put("name", type.name)
+                                    put("icon", type.icon)
+                                    put("eventMode", type.eventMode.name)
+                                    put("category", type.category)
+                                    put("showInWidget", if (type.showInWidget) 1 else 0)
+                                    put("widgetOrder", type.widgetOrder)
+                                    put("color", type.color)
+                                    put("pinned", if (type.pinned) 1 else 0)
+                                    put("archived", if (type.archived) 1 else 0)
+                                    put("createdAt", type.createdAt)
+                                    put("updatedAt", type.updatedAt)
                                 }
-                            } catch (e: Exception) {
-                                e.printStackTrace()
+                                db.insert("event_types", SQLiteDatabase.CONFLICT_IGNORE, values)
                             }
+                            db.setTransactionSuccessful()
+                        } finally {
+                            db.endTransaction()
                         }
                     }
                 })
+                // No destructive fallback: a missing migration must crash, never silently wipe the user's history.
                 .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
-                .fallbackToDestructiveMigration() // For simplicity in v1
                 .build()
         }
     }

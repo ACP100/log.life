@@ -33,10 +33,10 @@ interface EventTypeDao {
     @Query("UPDATE event_types SET category = :newName WHERE category = :oldName")
     suspend fun renameCategory(oldName: String, newName: String?)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(eventType: EventType): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(eventTypes: List<EventType>): List<Long>
 
     @Update

@@ -4,9 +4,11 @@ import android.app.Application
 import com.example.loglife.data.repository.EventInstanceRepository
 import com.example.loglife.data.repository.PlanRepository
 import com.example.loglife.data.repository.EventTypeRepository
+import com.example.loglife.data.settings.AppSettingsRepository
 import com.example.loglife.notifications.SessionNotifications
 import com.example.loglife.ui.widgets.WidgetSync
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,10 +30,12 @@ class LogLifeApplication : Application() {
     @Inject
     lateinit var planRepository: PlanRepository
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
+        // Sync persisted settings (such as ClockFormat.is24Hour) on cold-start background paths.
+        AppSettingsRepository.get(this)
         SessionNotifications.createChannels(this)
         // App -> widget sync: ViewModels emit on WidgetSync.requestRefresh()
         // after every insert/update; re-render all placed widgets here where
@@ -40,6 +44,8 @@ class LogLifeApplication : Application() {
             WidgetSync.refreshRequests.collectLatest {
                 try {
                     WidgetSync.refreshAll(this@LogLifeApplication)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                 }
             }

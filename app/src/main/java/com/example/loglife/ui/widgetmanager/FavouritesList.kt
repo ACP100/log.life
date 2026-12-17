@@ -26,6 +26,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,8 @@ internal fun FavouritesList(
 ) {
     // Local order while dragging; reset whenever the saved order changes.
     var order by remember(favourites) { mutableStateOf(favourites) }
+    val latestFavourites by rememberUpdatedState(favourites)
+    val latestOnReorder by rememberUpdatedState(onReorder)
     var draggingId by remember { mutableStateOf<Long?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val rowPx = with(LocalDensity.current) { RowHeight.toPx() }
@@ -133,12 +136,12 @@ internal fun FavouritesList(
                             onDragEnd = {
                                 draggingId = null
                                 dragOffset = 0f
-                                if (order.map { it.id } != favourites.map { it.id }) onReorder(order.map { it.id })
+                                if (order.map { it.id } != latestFavourites.map { it.id }) latestOnReorder(order.map { it.id })
                             },
                             onDragCancel = {
                                 draggingId = null
                                 dragOffset = 0f
-                                order = favourites
+                                order = latestFavourites
                             }
                         )
                     }

@@ -35,7 +35,7 @@ object SessionReminders {
     private const val KEY_SNOOZED = "snoozed_"
     private const val WORK = "session_reminder_"
     internal const val EXTRA_INSTANCE_ID = "instance_id"
-    private const val REQ_FIX_END = 4100
+    private const val REQ_FIX_END = 40_000
 
     private val hour = TimeUnit.HOURS.toMillis(1)
 
@@ -46,8 +46,15 @@ object SessionReminders {
         val runningIds = if (enabled) running.map { it.eventInstance.id }.toSet() else emptySet()
 
         // Sessions that stopped (or reminders turned off): drop their job and nudge.
-        prefs.all.keys.filter { it.startsWith(KEY_DUE) }
-            .mapNotNull { it.removePrefix(KEY_DUE).toLongOrNull() }
+        prefs.all.keys
+            .mapNotNull {
+                when {
+                    it.startsWith(KEY_DUE) -> it.removePrefix(KEY_DUE).toLongOrNull()
+                    it.startsWith(KEY_SNOOZED) -> it.removePrefix(KEY_SNOOZED).toLongOrNull()
+                    else -> null
+                }
+            }
+            .distinct()
             .filter { it !in runningIds }
             .forEach { cancel(context, it) }
 
@@ -114,7 +121,7 @@ object SessionReminders {
         PendingIntent.getActivity(
             context, REQ_FIX_END + instanceId.toInt(),
             Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_FIX_END_INSTANCE, instanceId)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

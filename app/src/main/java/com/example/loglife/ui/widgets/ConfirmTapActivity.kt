@@ -71,9 +71,17 @@ class ConfirmTapActivity : ComponentActivity() {
         }
 
         var prompt by mutableStateOf<TapPrompt?>(null)
+        var resolvedInstanceId = instanceId
+        var resolvedIsRunning = isRunning
         lifecycleScope.launch {
-            prompt = withContext(Dispatchers.IO) { describe(app, typeId, isRunning, settings.concurrent) }
-            if (prompt == null) finish()
+            val resolved = withContext(Dispatchers.IO) { describe(app, typeId, settings.concurrent) }
+            if (resolved == null) {
+                finish()
+                return@launch
+            }
+            prompt = resolved.prompt
+            resolvedInstanceId = resolved.runningInstanceId
+            resolvedIsRunning = resolved.runningInstanceId != -1L
         }
 
         setContent {
@@ -84,11 +92,14 @@ class ConfirmTapActivity : ComponentActivity() {
                         onCancel = ::finish,
                         onConfirm = {
                             lifecycleScope.launch {
-                                withContext(Dispatchers.IO) {
-                                    WidgetActions.toggle(app, typeId, instanceId, isRunning)
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        WidgetActions.toggle(app, typeId, resolvedInstanceId, resolvedIsRunning)
+                                    }
+                                } finally {
+                                    WidgetSync.refreshAll(app)
+                                    finish()
                                 }
-                                WidgetSync.refreshAll(app)
-                                finish()
                             }
                         }
                     )
@@ -97,16 +108,18 @@ class ConfirmTapActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun describe(app: LogLifeApplication, typeId: Long, isRunning: Boolean, policy: ConcurrentPolicy): TapPrompt? {
+    private data class ResolvedPrompt(val prompt: TapPrompt, val runningInstanceId: Long)
+
+    private suspend fun describe(app: LogLifeApplication, typeId: Long, policy: ConcurrentPolicy): ResolvedPrompt? {
         val type = app.eventTypeRepository.getEventTypeById(typeId) ?: return null
         val color = WidgetData.colorOf(type)
         val running = app.eventInstanceRepository.getRunningSessions()
         val mine = running.firstOrNull { it.eventInstance.eventTypeId == typeId }
-        return when {
+        val prompt = when {
             type.eventMode == EventMode.INSTANT ->
                 TapPrompt("Log", type.name, "At ${formatClock(System.currentTimeMillis())}", color, isSession = false)
-            isRunning || mine != null ->
-                TapPrompt("Stop", type.name, mine?.let { "Running since ${formatClock(it.eventInstance.startTime)}" } ?: "Stops now", color, isSession = true)
+            mine != null ->
+                TapPrompt("Stop", type.name, "Running since ${formatClock(mine.eventInstance.startTime)}", color, isSession = true)
             else -> {
                 val other = running.maxByOrNull { it.eventInstance.startTime }?.eventType?.name
                 val detail = when {
@@ -117,6 +130,7 @@ class ConfirmTapActivity : ComponentActivity() {
                 TapPrompt("Start", type.name, detail, color, isSession = true)
             }
         }
+        return ResolvedPrompt(prompt, mine?.eventInstance?.id ?: -1L)
     }
 }
 

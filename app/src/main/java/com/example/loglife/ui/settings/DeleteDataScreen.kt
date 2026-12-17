@@ -20,10 +20,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.loglife.data.backup.BackupRepository
 import com.example.loglife.ui.components.SettingsPage
 import com.example.loglife.ui.components.TileButton
+import com.example.loglife.ui.home.HomeSnackbar
 import com.example.loglife.ui.theme.HomeAccent
 import com.example.loglife.ui.theme.HomeBackground
 import com.example.loglife.ui.theme.HomeInk
@@ -64,15 +69,28 @@ fun DeleteDataScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val counts by viewModel.counts.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.messageShown()
+        }
+    }
     val backUp = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupRepository.Format.JSON.mimeType)) { uri ->
         uri?.let { viewModel.export(it, BackupRepository.Format.JSON) }
     }
-    DeleteDataContent(
-        counts = counts,
-        onBack = onBack,
-        onBackUp = { backUp.launch(viewModel.suggestedFileName(BackupRepository.Format.JSON)) },
-        onDelete = { viewModel.deleteEverything(onDeleted) }
-    )
+    Box(Modifier.fillMaxSize()) {
+        DeleteDataContent(
+            counts = counts,
+            onBack = onBack,
+            onBackUp = { backUp.launch(viewModel.suggestedFileName(BackupRepository.Format.JSON)) },
+            onDelete = { viewModel.deleteEverything(onDeleted) }
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().padding(16.dp)) { data ->
+            HomeSnackbar(message = data.visuals.message, actionLabel = null, onAction = {})
+        }
+    }
 }
 
 @Composable

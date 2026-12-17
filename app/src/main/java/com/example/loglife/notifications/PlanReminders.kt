@@ -37,14 +37,18 @@ object PlanReminders {
     private const val WORK = "plan_reminder_"
     internal const val EXTRA_PLAN_ID = "plan_id"
     internal const val TAG = "plan"
-    private const val REQ_OPEN = 7100
+    private const val REQ_OPEN = 70_000
     private const val REQ_START = 7200
     private const val REQ_SNOOZE = 7300
     private const val SNOOZE_MINUTES = 15L
 
     /** Schedules the reminder for [plan], or nothing when it has no reminder offset. */
     fun schedule(context: Context, plan: Plan, now: Long = System.currentTimeMillis()) {
-        val offset = plan.remindOffsetMin ?: return
+        val offset = plan.remindOffsetMin
+        if (offset == null) {
+            cancel(context, plan.id)
+            return
+        }
         val due = plan.plannedAt + TimeUnit.MINUTES.toMillis(offset.toLong())
         enqueueAt(context, plan.id, due, now)
     }
@@ -94,7 +98,7 @@ object PlanReminders {
         PendingIntent.getActivity(
             context, REQ_OPEN + planId.toInt(),
             Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -107,7 +111,7 @@ class PlanReminderWorker(context: Context, params: WorkerParameters) : Coroutine
         if (id == -1L) return Result.success()
         val plan = app.planRepository.getPlan(id) ?: return Result.success()
         if (plan.status != PlanStatus.PENDING || plan.startedLogId != null) return Result.success()
-        val type = app.eventTypeRepository.getEventTypeById(plan.eventId) ?: return Result.success()
+        val type = app.eventTypeRepository.getEventTypeById(plan.eventId)?.takeIf { !it.archived } ?: return Result.success()
         PlanReminders.show(app, plan, type.name, type.category, WidgetData.colorOf(type))
         return Result.success()
     }

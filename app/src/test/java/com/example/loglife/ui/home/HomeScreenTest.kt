@@ -9,6 +9,7 @@ import com.example.loglife.data.dao.EventInstanceWithType
 import com.example.loglife.data.model.EventInstance
 import com.example.loglife.data.model.EventMode
 import com.example.loglife.data.model.EventType
+import com.example.loglife.ui.history.HistoryPeriod
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -77,9 +78,54 @@ class HomeScreenTest {
 
         composeTestRule.onNodeWithText("Today").assertIsDisplayed()
         composeTestRule.onNodeWithText("Nothing running").assertIsDisplayed()
-        composeTestRule.onNodeWithText("A blank day").assertIsDisplayed()
+        composeTestRule.onNodeWithText("A blank day").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("See yesterday").performScrollTo().performClick()
         assertThat(seeYesterday).isTrue()
+    }
+
+    @Test
+    fun `while loading no empty state flashes`() {
+        composeTestRule.setContent {
+            HomeScreenContent(
+                state = buildHomeUiState(emptyList(), emptyList()),
+                date = day, now = at("06:30"), onStop = {}, onLogSomething = {}, onSeeYesterday = {},
+                loading = true
+            )
+        }
+        composeTestRule.onNodeWithText("Today").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Nothing running").assertDoesNotExist()
+        composeTestRule.onNodeWithText("A blank day").assertDoesNotExist()
+    }
+
+    @Test
+    fun `failed load says so and retries instead of showing a blank day`() {
+        var retried = false
+        composeTestRule.setContent {
+            HomeScreenContent(
+                state = buildHomeUiState(emptyList(), emptyList()),
+                date = day, now = at("06:30"), onStop = {}, onLogSomething = {}, onSeeYesterday = {},
+                loadFailed = true, onRetry = { retried = true }
+            )
+        }
+        composeTestRule.onNodeWithText("A blank day").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Couldn't read today's logs").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Try again").performScrollTo().performClick()
+        assertThat(retried).isTrue()
+    }
+
+    @Test
+    fun `period pill on Today opens History at the picked period`() {
+        val opened = mutableListOf<HistoryPeriod>()
+        composeTestRule.setContent {
+            HomeScreenContent(
+                state = buildHomeUiState(emptyList(), emptyList()),
+                date = day, now = at("06:30"), onStop = {}, onLogSomething = {}, onSeeYesterday = {},
+                onOpenPeriod = { opened += it }
+            )
+        }
+        composeTestRule.onNodeWithText("Day").performClick()
+        composeTestRule.onNodeWithText("Month").performClick()
+        assertThat(opened).containsExactly(HistoryPeriod.MONTH)
     }
 
     @Test
@@ -92,7 +138,7 @@ class HomeScreenTest {
             now = "12:00"
         )
 
-        composeTestRule.onNodeWithText("RUNNING NOW").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Running now").assertDoesNotExist()
         composeTestRule.onNodeWithText("Nothing running").assertDoesNotExist()
         composeTestRule.onNodeWithText("2 logs · 1h 05m").assertIsDisplayed()
         composeTestRule.onNodeWithText("Work · until 10:15").assertIsDisplayed()
@@ -103,7 +149,7 @@ class HomeScreenTest {
         var stopped: Long? = null
         render(listOf(event(5, "Deep work", "Work", "11:42")), now = "13:19", onStop = { stopped = it })
 
-        composeTestRule.onNodeWithText("RUNNING NOW").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Running now").assertIsDisplayed()
         composeTestRule.onNodeWithText("1:37:00").assertIsDisplayed()
         composeTestRule.onNodeWithText("since 11:42").assertIsDisplayed()
         composeTestRule.onNodeWithText("Stop").performClick()

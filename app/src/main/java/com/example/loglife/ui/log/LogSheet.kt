@@ -1,5 +1,7 @@
 package com.example.loglife.ui.log
 
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -112,10 +114,12 @@ fun LogSheet(onDismiss: () -> Unit, viewModel: LogSheetViewModel = hiltViewModel
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
-    val now by produceState(System.currentTimeMillis()) {
+    val tickEverySecond = state.running.isNotEmpty()
+    val now by produceState(System.currentTimeMillis(), tickEverySecond) {
         while (true) {
             value = System.currentTimeMillis()
-            delay(1_000 - value % 1_000)
+            val step = if (tickEverySecond) 1_000L else 60_000L
+            delay(step - value % step)
         }
     }
 
@@ -131,9 +135,13 @@ fun LogSheet(onDismiss: () -> Unit, viewModel: LogSheetViewModel = hiltViewModel
         viewModel.dismissToast(current.id)
     }
 
+    val haptics = LocalHapticFeedback.current
     val onTile: (EventTile) -> Unit = { tile ->
         if (editingPins) viewModel.setPinned(tile.typeId, tile.typeId !in state.pinned.map { it.typeId })
-        else viewModel.onTileTap(tile)
+        else {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            viewModel.onTileTap(tile)
+        }
     }
 
     ModalBottomSheet(
@@ -169,7 +177,10 @@ fun LogSheet(onDismiss: () -> Unit, viewModel: LogSheetViewModel = hiltViewModel
                 onQueryChange = viewModel::setQuery,
                 onNewEvent = { newEvent = NewEventRequest() },
                 onCreateNamed = { newEvent = NewEventRequest(name = it) },
-                onStop = viewModel::stop,
+                onStop = {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    viewModel.stop(it)
+                },
                 onTile = onTile,
                 onTileLongPress = { logAt = it },
                 onFolder = { openFolder = it },
@@ -198,8 +209,17 @@ fun LogSheet(onDismiss: () -> Unit, viewModel: LogSheetViewModel = hiltViewModel
         }
     }
 
+    var pendingRenameTo by remember { mutableStateOf<String?>(null) }
     val folder = openFolder?.let { name -> state.folders.firstOrNull { it.name == name } }
-    if (openFolder != null && folder == null) openFolder = null
+    LaunchedEffect(openFolder, state.folders, pendingRenameTo) {
+        val target = pendingRenameTo
+        if (target != null && state.folders.any { it.name == target }) {
+            openFolder = target
+            pendingRenameTo = null
+        } else if (openFolder != null && folder == null && target == null && state.folders.isNotEmpty()) {
+            openFolder = null
+        }
+    }
     if (folder != null) {
         FolderDialog(
             folder = folder,
@@ -207,12 +227,18 @@ fun LogSheet(onDismiss: () -> Unit, viewModel: LogSheetViewModel = hiltViewModel
             toast = toast,
             editingPins = editingPins,
             pinnedIds = state.pinned.map { it.typeId }.toSet(),
-            onDismiss = { openFolder = null },
+            onDismiss = { openFolder = null; pendingRenameTo = null },
             onTile = onTile,
             onTileLongPress = { logAt = it },
             onAddHere = { newEvent = NewEventRequest(folder = folder.name) },
-            onRename = { viewModel.renameFolder(folder.name, it); openFolder = it.trim() },
-            onUngroup = { viewModel.ungroupFolder(folder.name); openFolder = null },
+            onRename = {
+                val trimmed = it.trim()
+                if (trimmed.isNotEmpty()) {
+                    pendingRenameTo = trimmed
+                    viewModel.renameFolder(folder.name, trimmed)
+                }
+            },
+            onUngroup = { viewModel.ungroupFolder(folder.name); openFolder = null; pendingRenameTo = null },
             onUndo = viewModel::undo,
             onPause = viewModel::pauseOther
         )
@@ -451,7 +477,7 @@ private fun SearchField(
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
-                Text("Search events and folders", style = sheetText(15.sp, color = Color(0xFF7A7F88)))
+                Text("Search events and folders", style = sheetText(15.sp, color = HomeInkSecondary))
             }
             BasicTextField(
                 value = query,
@@ -821,12 +847,13 @@ private fun FolderDialog(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(start = 20.dp, end = 20.dp, top = 142.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 142.dp, bottom = 24.dp)
                     .fillMaxWidth()
                     .shadow(24.dp, RoundedCornerShape(26.dp))
                     .clip(RoundedCornerShape(26.dp))
                     .background(HomeSurface)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {

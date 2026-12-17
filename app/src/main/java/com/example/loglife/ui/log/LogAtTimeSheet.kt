@@ -298,7 +298,7 @@ internal fun LogAtTimeSheet(
                         .background(HomeSurface)
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    if (note.isEmpty()) Text("Optional", style = sheetText(15.sp, color = Color(0xFF7A7F88)))
+                    if (note.isEmpty()) Text("Optional", style = sheetText(15.sp, color = HomeInkSecondary))
                     BasicTextField(
                         value = note,
                         onValueChange = { note = it },
@@ -486,7 +486,7 @@ internal fun DatePick(initial: LocalDate, today: LocalDate, onDismiss: () -> Uni
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TimePick(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
-    val state = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    val state = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = ClockFormat.is24Hour)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },

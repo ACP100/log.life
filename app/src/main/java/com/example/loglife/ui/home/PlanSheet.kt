@@ -55,6 +55,7 @@ import com.example.loglife.ui.theme.SheetMuted
 import com.example.loglife.ui.theme.eventColor
 import com.example.loglife.ui.theme.sheetMono
 import com.example.loglife.ui.theme.sheetText
+import com.example.loglife.util.ClockFormat
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -72,8 +73,6 @@ private enum class RemindChoice(val label: String, val minutes: Int?) {
 }
 
 private enum class PlanField { DATE, TIME }
-
-private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
  * Plan sheet: pick an event, a start, a reminder offset and optional weekdays.
@@ -111,7 +110,7 @@ internal fun PlanSheet(
     val startMillis = start.atZone(zone).toInstant().toEpochMilli()
     val repeating = repeatDays.isNotEmpty()
     val canSave = event != null && (repeating || startMillis > System.currentTimeMillis())
-    val timeLabel = start.format(hhmm)
+    val timeLabel = start.format(ClockFormat.formatter)
     val nameForCopy = event?.name ?: "This log"
 
     ModalBottomSheet(
@@ -220,7 +219,7 @@ internal fun PlanSheet(
             Spacer(Modifier.height(6.dp))
             Text(
                 remind.minutes?.let { m ->
-                    "You'll get a notification at ${start.plusMinutes(m.toLong()).format(hhmm)} if $nameForCopy hasn't been started."
+                    "You'll get a notification at ${start.plusMinutes(m.toLong()).format(ClockFormat.formatter)} if $nameForCopy hasn't been started."
                 } ?: "No reminder. The plan still shows in Planned.",
                 style = sheetText(12.sp, color = HomeInkSecondary)
             )
@@ -370,7 +369,7 @@ private fun ChoiceChip(label: String, selected: Boolean, modifier: Modifier, onC
             .semantics { this.selected = selected },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, style = sheetText(13.sp, FontWeight.SemiBold, if (selected) Color.White else HomeInk), maxLines = 1)
+        Text(label, style = sheetText(13.sp, FontWeight.SemiBold, if (selected) HomeBackground else HomeInk), maxLines = 1)
     }
 }
 

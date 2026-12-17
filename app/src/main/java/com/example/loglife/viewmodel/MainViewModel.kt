@@ -57,18 +57,26 @@ class MainViewModel @Inject constructor(
     val activeEvents: StateFlow<List<EventInstanceWithType>> = _activeEvents.asStateFlow()
 
     private val currentDay = MutableStateFlow(LocalDate.now())
+    private val reload = MutableStateFlow(0)
 
-    /** Every log whose start falls on the device-local current day. */
-    val todayEvents: StateFlow<List<EventInstanceWithType>> = currentDay
+    private val _loadFailed = MutableStateFlow(false)
+    /** True when today's logs could not be read; the screen says so instead of showing an empty day. */
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+
+    /** Every log overlapping the device-local current day; null until the first read finishes. */
+    val todayEvents: StateFlow<List<EventInstanceWithType>?> = combine(currentDay, reload) { day, _ -> day }
         .flatMapLatest { day ->
             val zone = ZoneId.systemDefault()
-            eventInstanceRepository.getEventInstancesWithTypeForDateRange(
+            eventInstanceRepository.getEventInstancesWithTypeOverlapping(
                 day.atStartOfDay(zone).toInstant().toEpochMilli(),
                 day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             )
+                .map<List<EventInstanceWithType>, List<EventInstanceWithType>?> { _loadFailed.value = false; it }
+                .catch { _loadFailed.value = true; emit(emptyList()) }
         }
-        .catch { emit(emptyList()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun retryLoad() { reload.value++ }
 
     /** Pending plans for the current day, earliest first. */
     val plannedToday: StateFlow<List<PlanWithType>> = currentDay
@@ -76,16 +84,15 @@ class MainViewModel @Inject constructor(
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Note count per log id; logs with no notes are absent. */
-    val noteCounts: StateFlow<Map<Long, Int>> = eventInstanceRepository.getAllNotesFlow()
-        .map { notes: List<Note> -> notes.groupingBy { it.logId }.eachCount() }
-        .catch { emit(emptyMap()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
     /** Notes of every log, for the pop-up. */
     val notesByLog: StateFlow<Map<Long, List<Note>>> = eventInstanceRepository.getAllNotesFlow()
         .map { notes -> notes.groupBy { it.logId } }
         .catch { emit(emptyMap()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** Note count per log id; logs with no notes are absent. */
+    val noteCounts: StateFlow<Map<Long, Int>> = notesByLog
+        .map { byLog -> byLog.mapValues { it.value.size } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Events that can be planned or logged (archived ones are hidden). */
@@ -102,7 +109,7 @@ class MainViewModel @Inject constructor(
     fun onDayChanged(day: LocalDate) {
         if (currentDay.value != day) {
             currentDay.value = day
-            viewModelScope.launch(Dispatchers.IO) { planRepository.markOverduePlansMissed() }
+            viewModelScope.launch(Dispatchers.IO) { planUpkeep() }
         }
     }
 
@@ -114,7 +121,12 @@ class MainViewModel @Inject constructor(
                 .catch { _: Throwable -> /* keep last value */ }
                 .collect { rows -> _activeEvents.value = rows.runningOnly() }
         }
-        viewModelScope.launch(Dispatchers.IO) { planRepository.markOverduePlansMissed() }
+        viewModelScope.launch(Dispatchers.IO) { planUpkeep() }
+    }
+
+    private suspend fun planUpkeep() {
+        planRepository.markOverduePlansMissed()
+        planRepository.extendRepeatingPlans()
     }
 
     /** App -> widget sync: re-render placed widgets after our own writes. */
@@ -147,6 +159,14 @@ class MainViewModel @Inject constructor(
             planRepository.startPlan(planId, settings.current.concurrent)
             notifyWidgets()
         }
+    }
+
+    fun skipPlan(planId: Long) {
+        viewModelScope.launch(Dispatchers.IO) { planRepository.skipPlan(planId) }
+    }
+
+    fun stopRepeating(planId: Long) {
+        viewModelScope.launch(Dispatchers.IO) { planRepository.stopRepeating(planId) }
     }
 
     /** Creates a plan (one per matching day when [repeatDays] is set). */
@@ -187,14 +207,11 @@ class MainViewModel @Inject constructor(
 
     /**
      * Saves new times for a log. Returns false (and saves nothing) when the end
-     * is not after the start or the start is in the future.
+     * is not after the start, or the start or end is in the future.
      */
     suspend fun saveTimes(instanceId: Long, start: Long, end: Long?): Boolean = withContext(Dispatchers.IO) {
-        val now = DateTimeUtils.nowUtc()
-        if (start > now || (end != null && end <= start)) return@withContext false
-        eventInstanceRepository.updateTimes(instanceId, start, end, now)
-        notifyWidgets()
-        true
+        eventInstanceRepository.updateTimes(instanceId, start, end, DateTimeUtils.nowUtc())
+            .also { if (it) notifyWidgets() }
     }
 
     /** Logs of the same event this week and over the last 30 days, for the pop-up's context line. */

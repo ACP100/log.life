@@ -268,7 +268,7 @@ private fun OutlinedInput(
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        if (value.isEmpty()) Text(placeholder, style = sheetText(17.sp, color = Color(0xFF7A7F88)))
+        if (value.isEmpty()) Text(placeholder, style = sheetText(17.sp, color = HomeInkSecondary))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,

@@ -68,16 +68,15 @@ class LogSheetViewModel @Inject constructor(
 
     private val day = MutableStateFlow(LocalDate.now())
 
-    private val todayFlow = day.flatMapLatest { eventsOn(it) }
+    private val todayFlow = day.flatMapLatest { eventsOn(it).catch { emit(emptyList()) } }
 
     val state: StateFlow<LogSheetState> = combine(
-        typeRepository.getAllEventTypesFlow(),
-        instanceRepository.getEventTypeStatsFlow(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)),
-        instanceRepository.getActiveDurationEventsFlow(),
+        typeRepository.getAllEventTypesFlow().catch { emit(emptyList()) },
+        instanceRepository.getEventTypeStatsFlow(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)).catch { emit(emptyList()) },
+        instanceRepository.getActiveDurationEventsFlow().catch { emit(emptyList()) },
         todayFlow,
         _query
     ) { types, stats, active, today, q -> buildLogSheetState(types, stats, active, today, q) }
-        .catch { emit(LogSheetState()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LogSheetState())
 
     fun eventsOn(date: LocalDate): Flow<List<EventInstanceWithType>> {
@@ -190,15 +189,17 @@ class LogSheetViewModel @Inject constructor(
     }
 
     fun saveLog(tile: EventTile, start: Long, end: Long?, note: String) = write {
+        val cleanNote = note.trim().takeIf { it.isNotEmpty() }
         val id = instanceRepository.insertEventInstance(
             EventInstance(
                 eventTypeId = tile.typeId,
                 startTime = start,
                 endTime = end,
-                note = note.trim().takeIf { it.isNotEmpty() }
+                note = cleanNote
             )
         )
         val now = System.currentTimeMillis()
+        if (cleanNote != null) instanceRepository.addNote(id, cleanNote, now)
         _toast.value = SheetToast.Logged(now, id, tile.typeId, tile.name, tile.colorHex, tile.folder, tile.isSession, start)
     }
 

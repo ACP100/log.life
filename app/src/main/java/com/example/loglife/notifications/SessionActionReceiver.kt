@@ -21,8 +21,17 @@ class SessionActionReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? LogLifeApplication ?: return
         when (intent.action) {
             ACTION_STILL_GOING -> {
-                SessionReminders.snooze(app, id, AppSettingsRepository.get(app).current.reminderHours)
-                SessionSurfaces.sync(app) // schedules the next nudge
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        SessionReminders.snooze(app, id, AppSettingsRepository.get(app).current.reminderHours)
+                        SessionSurfaces.syncNow(app) // schedules the next nudge
+                    } catch (e: Exception) {
+                        Log.w(TAG, "still-going failed", e)
+                    } finally {
+                        pending.finish()
+                    }
+                }
             }
             ACTION_STOP -> {
                 val pending = goAsync()

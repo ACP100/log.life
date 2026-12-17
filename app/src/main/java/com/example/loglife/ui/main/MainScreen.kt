@@ -1,17 +1,18 @@
 package com.example.loglife.ui.main
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.ExperimentalAnimationApi
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedContent
+import com.example.loglife.ui.components.PinchZoomBox
+import com.example.loglife.ui.components.ZoomStop
+import com.example.loglife.ui.components.zoomStep
+import com.example.loglife.ui.components.zoomTransition
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import com.example.loglife.ui.theme.HomeBackground
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -28,14 +29,11 @@ import com.example.loglife.navigation.EventsDestination
 import com.example.loglife.navigation.EventDetailDestination
 import com.example.loglife.navigation.HistoryDestination
 import com.example.loglife.navigation.HomeDestination
-import com.example.loglife.navigation.NavigationItem
 import com.example.loglife.navigation.NavigationViewModel
 import com.example.loglife.navigation.SettingsDestination
 import com.example.loglife.navigation.TodayWidgetDestination
 import com.example.loglife.navigation.WidgetFavouritesDestination
 import com.example.loglife.navigation.WidgetManagerDestination
-import com.example.loglife.ui.components.smartsidebar.SidebarDestination
-import com.example.loglife.ui.components.smartsidebar.SmartSidebar
 import com.example.loglife.ui.history.EventDetailScreen
 import com.example.loglife.ui.history.HistoryPeriod
 import com.example.loglife.ui.history.HistoryScreen
@@ -57,13 +55,11 @@ import java.time.LocalDate
 /**
  * Main screen of the application that hosts the content and the smart sidebar.
  */
-@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun MainScreen(
     navViewModel: NavigationViewModel = viewModel()
 ) {
-    // Collect navigation items and current destination from ViewModel
-    val navigationItems = navViewModel.navigationItems
+    // Collect the current destination from the ViewModel
     val currentDestination by navViewModel.currentDestination.collectAsState()
     val backStack by navViewModel.backStack.collectAsState()
     val logSheetRequested by navViewModel.logSheetRequested.collectAsState()
@@ -77,11 +73,25 @@ fun MainScreen(
 
     val historyViewModel: HistoryViewModel = hiltViewModel()
 
+
     MainScreenShell(
-        navigationItems = navigationItems,
         currentDestination = currentDestination,
-        onDestinationSelected = { destination ->
-            navViewModel.navigateTo(destination)
+        onZoom = { out ->
+            val today = LocalDate.now()
+            val onToday = currentDestination == HomeDestination
+            val selection = historyViewModel.selection.value
+            when (val stop = zoomStep(if (onToday) null else selection.period, if (onToday) today else selection.anchor, today, out)) {
+                null -> false
+                ZoomStop.Today -> {
+                    navViewModel.selectTab(HomeDestination)
+                    true
+                }
+                is ZoomStop.Period -> {
+                    historyViewModel.show(stop.period, stop.anchor)
+                    if (onToday) navViewModel.selectTab(HistoryDestination)
+                    true
+                }
+            }
         },
         content = { destination ->
             when (destination) {
@@ -94,7 +104,12 @@ fun MainScreen(
                     logSheetRequested = logSheetRequested,
                     onLogSheetRequestHandled = navViewModel::onLogSheetRequestHandled,
                     fixEndInstanceId = fixEndRequest,
-                    onFixEndHandled = navViewModel::onFixEndHandled
+                    onFixEndHandled = navViewModel::onFixEndHandled,
+                    onOpenSettings = { navViewModel.selectTab(SettingsDestination) },
+                    onOpenPeriod = { period ->
+                        historyViewModel.show(period, LocalDate.now())
+                        navViewModel.selectTab(HistoryDestination)
+                    }
                 )
                 is HistoryDestination -> HistoryScreen(
                     onOpenEvent = { navViewModel.navigateTo(EventDetailDestination(it)) },
@@ -102,10 +117,11 @@ fun MainScreen(
                 )
                 is EventDetailDestination -> EventDetailScreen(
                     eventTypeId = destination.eventTypeId,
+                    backLabel = if (backStack.getOrNull(backStack.lastIndex - 1) == HomeDestination) "Today" else "History",
                     onBack = { navViewModel.navigateBack() },
                     onOpenDay = { date ->
                         historyViewModel.show(HistoryPeriod.DAY, date)
-                        navViewModel.navigateBack()
+                        navViewModel.selectTab(HistoryDestination)
                     }
                 )
                 is SettingsDestination -> SettingsScreen(
@@ -146,50 +162,40 @@ fun MainScreen(
 }
 
 /**
- * ViewModel-free shell: sidebar + scaffold + crossfade.
+ * ViewModel-free shell: pinch to zoom through time (Today → Week → Month → Year) over the content.
  * Previews use this directly with static content so no ViewModel
  * (Hilt or otherwise) is ever created inside a preview composition.
  */
-@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun MainScreenShell(
-    navigationItems: List<NavigationItem>,
     currentDestination: Destination,
-    onDestinationSelected: (Destination) -> Unit,
+    onZoom: (out: Boolean) -> Boolean = { false },
     content: @Composable (Destination) -> Unit
 ) {
-    // Map navigation items to sidebar destinations
-    val sidebarDestinations = navigationItems.map { item ->
-        SidebarDestination(
-            destination = item.destination,
-            label = item.label,
-            icon = item.icon
-        )
-    }
-
-    SmartSidebar(
-        destinations = sidebarDestinations,
-        currentDestination = currentDestination,
-        onDestinationSelected = onDestinationSelected,
-        content = {
-            Scaffold() { padding ->
-                // Main content area
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                ) {
-                    // Crossfade between screens for seamless transitions
-                    Crossfade(
-                        targetState = currentDestination,
-                        animationSpec = tween(durationMillis = 300)
-                    ) { destination ->
-                        content(destination)
-                    }
-                }
+    Scaffold(containerColor = HomeBackground) { padding ->
+        PinchZoomBox(
+            enabled = currentDestination == HomeDestination || currentDestination == HistoryDestination,
+            onZoom = onZoom,
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+        ) {
+            AnimatedContent(
+                targetState = currentDestination,
+                transitionSpec = { zoomTransition(screenDepth(initialState), screenDepth(targetState)) },
+                label = "screen"
+            ) { destination ->
+                content(destination)
             }
         }
-    )
+    }
+}
+
+/** Today sits below History on the zoom scale; other screens just fade. */
+private fun screenDepth(destination: Destination): Int? = when (destination) {
+    HomeDestination -> 0
+    HistoryDestination -> 1
+    else -> null
 }
 
 @Preview(showBackground = true, widthDp = 360, heightDp = 640)
@@ -199,7 +205,6 @@ fun MainScreenPreview() {
     // We deliberately do NOT call MainScreen() here: it composes HomeScreen(),
     // which resolves MainViewModel via hiltViewModel() and crashes the preview
     // (surfacing as a CompositionDataTree NPE in the tooling).
-    val navigationItems = remember { NavigationViewModel().navigationItems }
     val now = DateTimeUtils.nowUtc()
     val sampleActive = listOf(
         EventInstanceWithType(
@@ -209,9 +214,7 @@ fun MainScreenPreview() {
     )
     LoglifeTheme {
         MainScreenShell(
-            navigationItems = navigationItems,
             currentDestination = HomeDestination,
-            onDestinationSelected = {},
             content = {
                 HomeScreenContent(
                     state = buildHomeUiState(today = sampleActive, active = sampleActive),

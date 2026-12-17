@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
@@ -58,6 +61,7 @@ import com.example.loglife.ui.theme.HomeSurface
 import com.example.loglife.ui.theme.SheetEmptyMini
 import com.example.loglife.ui.theme.SheetLink
 import com.example.loglife.ui.theme.categoryColor
+import com.example.loglife.util.ClockFormat
 import com.example.loglife.util.formatClock
 import com.example.loglife.util.formatDurationShort
 
@@ -87,17 +91,19 @@ internal fun LogDetailPopup(
             modifier = Modifier
                 .fillMaxSize()
                 .background(PopupScrim)
+                .imePadding()
                 .clickable(onClickLabel = "Close", role = Role.Button, onClick = onDismiss),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 20.dp, vertical = 24.dp)
                     .shadow(16.dp, RoundedCornerShape(24.dp))
                     .clip(RoundedCornerShape(24.dp))
                     .background(HomeBackground)
                     .pointerInput(Unit) { detectTapGestures { } } // taps on the card don't reach the scrim
+                    .verticalScroll(rememberScrollState())
                     .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp)
             ) {
                 TitleRow(item, onDismiss)
@@ -203,7 +209,7 @@ private fun TimeLine(item: LoggedItem, onEditTime: () -> Unit) {
 
 private fun contextLine(context: LogContext): String = buildList {
     if (context.timesThisWeek > 0) add("${ordinal(context.timesThisWeek)} this week")
-    context.usualStart?.let { add("usually around ${it.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}") }
+    context.usualStart?.let { add("usually around ${it.format(ClockFormat.formatter)}") }
 }.joinToString(" · ")
 
 @Composable

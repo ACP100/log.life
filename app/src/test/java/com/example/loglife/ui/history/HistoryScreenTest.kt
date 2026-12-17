@@ -6,6 +6,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -63,5 +66,37 @@ class HistoryScreenTest {
         }
         composeTestRule.onNodeWithText("Details").performClick()
         assertThat(opened).isEqualTo(3L)
+    }
+
+    @Test
+    fun `a past day's log can be edited and deleted`() {
+        val day = state(HistoryPeriod.DAY)
+        val first = (day.content as HistoryContent.Day).state.rows.first()
+        var edited: DayRow? = null
+        var deleted: DayRow? = null
+        composeTestRule.setContent {
+            HistoryScreenContent(day, {}, {}, {}, {}, {}, onEditRow = { edited = it }, onDeleteRow = { deleted = it })
+        }
+        composeTestRule.onAllNodesWithText(first.name)[0].performClick()
+        assertThat(edited).isEqualTo(first)
+
+        val hasDelete = SemanticsMatcher("has Delete action") { node ->
+            node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == "Delete" } == true
+        }
+        val row = composeTestRule.onAllNodes(hasDelete)[0].fetchSemanticsNode()
+        composeTestRule.runOnIdle { row.config[SemanticsActions.CustomActions].first { it.label == "Delete" }.action() }
+        assertThat(deleted).isEqualTo(first)
+    }
+
+    @Test
+    fun `failed read says so instead of an empty day`() {
+        var retried = false
+        composeTestRule.setContent {
+            HistoryScreenContent(state(HistoryPeriod.DAY), {}, {}, {}, {}, {}, loadFailed = true, onRetry = { retried = true })
+        }
+        composeTestRule.onNodeWithText("Couldn't read these logs").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Nothing logged this day.").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Try again").performClick()
+        assertThat(retried).isTrue()
     }
 }

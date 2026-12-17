@@ -370,20 +370,18 @@ fun Stepper(
     label: String,
     format: (Int) -> String = { it.toString() }
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = label
-            stateDescription = format(value)
-        }
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         StepButton(Icons.Filled.Remove, "Decrease $label", enabled = value > range.first) { onChange(value - 1) }
         Text(
             format(value),
             style = sheetMono(18.sp, FontWeight.Medium),
             modifier = Modifier
                 .width(64.dp)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 4.dp)
+                .semantics {
+                    contentDescription = label
+                    stateDescription = format(value)
+                },
             textAlign = TextAlign.Center
         )
         StepButton(Icons.Filled.Add, "Increase $label", enabled = value < range.last) { onChange(value + 1) }

@@ -32,6 +32,24 @@ class NavigationViewModelTest {
     }
 
     @Test
+    fun `selectTab switches tabs over Home and back returns to Today`() = runTest {
+        val viewModel = NavigationViewModel()
+
+        viewModel.selectTab(HistoryDestination)
+        advanceUntilIdle()
+        viewModel.navigateTo(EventDetailDestination(1))
+        advanceUntilIdle()
+        viewModel.selectTab(SettingsDestination)
+        advanceUntilIdle()
+        assertThat(viewModel.backStack.value).containsExactly(HomeDestination, SettingsDestination).inOrder()
+
+        assertThat(viewModel.navigateBack()).isTrue()
+        advanceUntilIdle()
+        assertThat(viewModel.currentDestination.value).isEqualTo(HomeDestination)
+        assertThat(viewModel.navigateBack()).isFalse()
+    }
+
+    @Test
     fun `navigateTo pushes destinations and navigateBack pops them`() = runTest {
         val viewModel = NavigationViewModel()
 

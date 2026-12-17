@@ -91,24 +91,25 @@ object WidgetActions {
         }
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
+            var pendingUndo: PendingUndo? = null
             try {
                 val result = toggle(appContext, eventTypeId, instanceId, isRunning)
                 val undoable = result != null &&
                     AppSettingsRepository.get(appContext).current.widget.tapMode == WidgetTapMode.UNDO
                 if (undoable) {
-                    val undo = PendingUndo.start(appContext, result!!)
-                    WidgetSync.refreshAll(appContext)
-                    // Close the window once it runs out (if nothing replaced it).
-                    delay(WidgetSettings.UNDO_SECONDS * 1_000L + 300)
-                    if (PendingUndo.clearIf(appContext, undo)) WidgetSync.refreshAll(appContext)
-                    return@launch
+                    pendingUndo = PendingUndo.start(appContext, result!!)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "tap failed", e)
             } finally {
+                WidgetSync.refreshAll(appContext)
                 pending?.finish()
             }
-            WidgetSync.refreshAll(appContext)
+            if (pendingUndo != null) {
+                // Close the undo window once it runs out (if nothing replaced it).
+                delay(WidgetSettings.UNDO_SECONDS * 1_000L + 300)
+                if (PendingUndo.clearIf(appContext, pendingUndo)) WidgetSync.refreshAll(appContext)
+            }
         }
     }
 
@@ -180,7 +181,7 @@ object WidgetActions {
         PendingIntent.getActivity(
             context, requestCode,
             Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_OPEN_WIDGET_SETTINGS, true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -190,7 +191,7 @@ object WidgetActions {
         PendingIntent.getActivity(
             context, requestCode,
             Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -200,7 +201,7 @@ object WidgetActions {
         PendingIntent.getActivity(
             context, requestCode,
             Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_OPEN_LOG_SHEET, true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

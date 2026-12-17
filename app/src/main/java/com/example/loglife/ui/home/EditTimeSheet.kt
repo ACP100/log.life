@@ -46,6 +46,7 @@ import com.example.loglife.ui.theme.HomeSurface
 import com.example.loglife.ui.theme.categoryColor
 import com.example.loglife.ui.theme.sheetMono
 import com.example.loglife.ui.theme.sheetText
+import com.example.loglife.util.ClockFormat
 import com.example.loglife.util.formatClock
 import com.example.loglife.util.formatDurationShort
 import com.example.loglife.ui.components.EventMarker
@@ -60,7 +61,7 @@ private enum class TimeField { START, END }
 /**
  * Edit time for one log: nudges, date and time pickers, neighbours and the new
  * duration. Overlaps are allowed (shown in rust). Saving is blocked only when the
- * end is not after the start, or the start is in the future.
+ * end is not after the start, or the start or end is in the future.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +86,7 @@ internal fun EditTimeSheet(
     val error = when {
         startMillis > nowMillis -> "Start can’t be in the future."
         endMillis != null && endMillis <= startMillis -> "End must be after the start."
+        endMillis != null && endMillis > nowMillis -> "End can’t be in the future."
         else -> null
     }
     val overlap = dayLogs.firstOrNull { other ->
@@ -240,7 +242,7 @@ private fun TimeBlock(
                 onClick = onDate
             )
             DateTimeButton(
-                label = value.format(DateTimeFormatter.ofPattern("HH:mm")),
+                label = value.format(ClockFormat.formatter),
                 mono = true,
                 emphasized = focused,
                 modifier = Modifier.weight(1f),
@@ -250,7 +252,7 @@ private fun TimeBlock(
         }
         if (changed) {
             Spacer(Modifier.height(4.dp))
-            Text("Was ${original.format(DateTimeFormatter.ofPattern("HH:mm"))}", style = sheetText(12.sp, color = HomeInkSecondary))
+            Text("Was ${original.format(ClockFormat.formatter)}", style = sheetText(12.sp, color = HomeInkSecondary))
         }
     }
 }
@@ -266,7 +268,7 @@ private fun ActionButton(label: String, dark: Boolean, enabled: Boolean, modifie
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, style = sheetText(15.sp, FontWeight.SemiBold, if (dark) Color.White else HomeInk))
+        Text(label, style = sheetText(15.sp, FontWeight.SemiBold, if (dark) HomeBackground else HomeInk))
     }
 }
 

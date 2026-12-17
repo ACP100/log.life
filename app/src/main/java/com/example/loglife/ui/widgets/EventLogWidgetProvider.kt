@@ -72,7 +72,7 @@ class EventLogWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        appWidgetIds.forEach { renderWidget(context, appWidgetManager, it) }
+        renderWidgets(context, appWidgetManager, appWidgetIds, goAsync())
         super.onUpdate(context, appWidgetManager, appWidgetIds)
     }
 
@@ -83,17 +83,15 @@ class EventLogWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle
     ) {
         // Resized: re-pick the layout.
-        renderWidget(context, appWidgetManager, appWidgetId)
+        renderWidgets(context, appWidgetManager, intArrayOf(appWidgetId), goAsync())
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         appWidgetIds.forEach { id ->
-            context.getSharedPreferences(PREFS_STATE_PREFIX + id, Context.MODE_PRIVATE)
-                .edit().clear().apply()
+            context.deleteSharedPreferences(PREFS_STATE_PREFIX + id)
             // Mode prefs written by the old configure screen.
-            context.getSharedPreferences("widget_config_$id", Context.MODE_PRIVATE)
-                .edit().clear().apply()
+            context.deleteSharedPreferences("widget_config_$id")
         }
         super.onDeleted(context, appWidgetIds)
     }
@@ -104,25 +102,36 @@ class EventLogWidgetProvider : AppWidgetProvider() {
             WidgetSync.ACTION_ITEM_CLICK -> WidgetActions.handleTap(context, intent, goAsync())
             WidgetActions.ACTION_UNDO -> WidgetActions.handleUndo(context, goAsync())
             WidgetSync.ACTION_REFRESH_ALL -> WidgetSync.refreshAll(context)
-            WidgetSync.ACTION_FLIP_NEXT -> stepTile(context, intent, +1)
-            WidgetSync.ACTION_FLIP_PREV -> stepTile(context, intent, -1)
+            WidgetSync.ACTION_FLIP_NEXT -> stepTile(context, intent, +1, goAsync())
+            WidgetSync.ACTION_FLIP_PREV -> stepTile(context, intent, -1, goAsync())
         }
     }
 
     // --- Rendering ---
 
-    private fun renderWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
+    private fun renderWidgets(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+        pending: PendingResult?
+    ) {
         CoroutineScope(Dispatchers.IO).launch {
-            val views = try {
-                buildViews(context, appWidgetManager, appWidgetId)
-            } catch (e: Exception) {
-                Log.w(TAG, "render failed", e)
-                RemoteViews(context.packageName, R.layout.deck_widget)
-            }
             try {
-                appWidgetManager.updateAppWidget(appWidgetId, views)
-            } catch (e: Exception) {
-                Log.w(TAG, "update failed", e)
+                appWidgetIds.forEach { appWidgetId ->
+                    val views = try {
+                        buildViews(context, appWidgetManager, appWidgetId)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "render failed", e)
+                        RemoteViews(context.packageName, R.layout.deck_widget)
+                    }
+                    try {
+                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "update failed", e)
+                    }
+                }
+            } finally {
+                pending?.finish()
             }
         }
     }
@@ -345,15 +354,18 @@ class EventLogWidgetProvider : AppWidgetProvider() {
         )
 
     /** Step the visible tile and re-render; render clamps the index. */
-    private fun stepTile(context: Context, intent: Intent, direction: Int) {
+    private fun stepTile(context: Context, intent: Intent, direction: Int, pending: PendingResult?) {
         val widgetId = intent.getIntExtra(EXTRA_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            pending?.finish()
+            return
+        }
         val prefs = context.getSharedPreferences(PREFS_STATE_PREFIX + widgetId, Context.MODE_PRIVATE)
         prefs.edit()
             .putInt(KEY_CURRENT_INDEX, prefs.getInt(KEY_CURRENT_INDEX, 0) + direction)
             .putLong(KEY_TYPE_ID, -1L) // follow the index, not the last shown type
             .apply()
-        renderWidget(context, AppWidgetManager.getInstance(context), widgetId)
+        renderWidgets(context, AppWidgetManager.getInstance(context), intArrayOf(widgetId), pending)
     }
 
     /** Layout bucket plus the width in dp (portrait). */

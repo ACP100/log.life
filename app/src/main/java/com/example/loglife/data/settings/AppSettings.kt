@@ -79,7 +79,7 @@ class AppSettingsRepository internal constructor(context: Context) {
         ClockFormat.is24Hour = current.clock24h
     }
 
-    fun update(change: (AppSettings) -> AppSettings) {
+    fun update(change: (AppSettings) -> AppSettings) = synchronized(this) {
         val next = change(_settings.value)
         if (next == _settings.value) return
         write(next)

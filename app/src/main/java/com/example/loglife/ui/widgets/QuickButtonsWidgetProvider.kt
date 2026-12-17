@@ -32,8 +32,8 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val REQ_TAP = 3000
-        private const val REQ_EMPTY = 3900
-        private const val REQ_PICK = 3950
+        private const val REQ_EMPTY = 30_000
+        private const val REQ_PICK = 35_000
 
         /** Width one button needs (dp). */
         private const val SLOT_DP = 72
@@ -47,7 +47,7 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { render(context, appWidgetManager, it) }
+        renderAll(context, appWidgetManager, appWidgetIds, goAsync())
         super.onUpdate(context, appWidgetManager, appWidgetIds)
     }
 
@@ -57,7 +57,7 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle
     ) {
-        render(context, appWidgetManager, appWidgetId)
+        renderAll(context, appWidgetManager, intArrayOf(appWidgetId), goAsync())
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
     }
 
@@ -74,18 +74,29 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    private fun render(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
+    private fun renderAll(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+        pending: PendingResult?
+    ) {
         CoroutineScope(Dispatchers.IO).launch {
-            val views = try {
-                buildViews(context, appWidgetManager, appWidgetId)
-            } catch (e: Exception) {
-                Log.w(TAG, "render failed", e)
-                RemoteViews(context.packageName, R.layout.quick_buttons_widget)
-            }
             try {
-                appWidgetManager.updateAppWidget(appWidgetId, views)
-            } catch (e: Exception) {
-                Log.w(TAG, "update failed", e)
+                appWidgetIds.forEach { appWidgetId ->
+                    val views = try {
+                        buildViews(context, appWidgetManager, appWidgetId)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "render failed", e)
+                        RemoteViews(context.packageName, R.layout.quick_buttons_widget)
+                    }
+                    try {
+                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "update failed", e)
+                    }
+                }
+            } finally {
+                pending?.finish()
             }
         }
     }

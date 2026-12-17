@@ -69,6 +69,7 @@ fun EventDetailScreen(
     onBack: () -> Unit,
     onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    backLabel: String = "History",
     viewModel: EventDetailViewModel = hiltViewModel()
 ) {
     LaunchedEffect(eventTypeId) { viewModel.load(eventTypeId) }
@@ -80,6 +81,7 @@ fun EventDetailScreen(
         // The view model outlives this screen; ignore a previous event's state while the new one loads.
         state = state?.takeIf { it.typeId == eventTypeId },
         today = LocalDate.now(),
+        backLabel = backLabel,
         onBack = onBack,
         onEdit = { editing = true },
         onOpenDay = onOpenDay,
@@ -114,7 +116,8 @@ fun EventDetailContent(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenDay: (LocalDate) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backLabel: String = "History"
 ) {
     Column(
         modifier
@@ -124,10 +127,10 @@ fun EventDetailContent(
             .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 32.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pill(onClick = onBack, label = "Back to History") {
+            Pill(onClick = onBack, label = "Back to $backLabel") {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = HomeInk, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("History", style = sheetText(15.sp, FontWeight.SemiBold))
+                Text(backLabel, style = sheetText(15.sp, FontWeight.SemiBold))
             }
             Spacer(Modifier.weight(1f))
             if (state != null) {

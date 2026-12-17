@@ -24,9 +24,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,8 +145,19 @@ fun QuickButtonsPicker(
     onCancel: () -> Unit,
     onDone: (List<Long>?) -> Unit,
 ) {
-    var custom by remember { mutableStateOf(initialPicked != null) }
-    var picked by remember { mutableStateOf(initialPicked.orEmpty()) }
+    var custom by rememberSaveable { mutableStateOf(initialPicked != null) }
+    var picked by rememberSaveable(stateSaver = listSaver(save = { it }, restore = { it })) {
+        mutableStateOf(
+            initialPicked.orEmpty().let { ids ->
+                if (types == null) ids else ids.filter { id -> types.any { it.id == id } }
+            }
+        )
+    }
+    LaunchedEffect(types) {
+        val valid = types?.mapTo(HashSet()) { it.id } ?: return@LaunchedEffect
+        val pruned = picked.filter { it in valid }
+        if (pruned.size != picked.size) picked = pruned
+    }
     val max = QuickButtonsWidgetProvider.MAX_BUTTONS
 
     SettingsPage(
