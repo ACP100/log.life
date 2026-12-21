@@ -67,6 +67,7 @@ import com.example.loglife.data.dao.EventInstanceWithType
 import com.example.loglife.data.model.EventInstance
 import com.example.loglife.data.model.EventMode
 import com.example.loglife.data.model.EventType
+import com.example.loglife.notifications.MoneyDirection
 import com.example.loglife.ui.log.LogSheet
 import com.example.loglife.ui.theme.FigtreeFamily
 import com.example.loglife.ui.theme.HomeAccent
@@ -123,8 +124,11 @@ fun HomeScreen(
     val notesByLog by viewModel.notesByLog.collectAsStateWithLifecycle()
     val undo by viewModel.undo.collectAsStateWithLifecycle()
     val eventTypes by viewModel.events.collectAsStateWithLifecycle()
+    val monthMoneySummary by viewModel.monthMoneySummary.collectAsStateWithLifecycle()
+    val showMoneyStrip by viewModel.showMoneyStrip.collectAsStateWithLifecycle()
     var logSheetOpen by rememberSaveable { mutableStateOf(false) }
     var planOpen by rememberSaveable { mutableStateOf(false) }
+    var quickMoneyDirection by rememberSaveable { mutableStateOf<MoneyDirection?>(null) }
     var selectedPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedLogId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editingLogId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -181,8 +185,22 @@ fun HomeScreen(
         loadFailed = loadFailed,
         onRetry = viewModel::retryLoad,
         onOpenSettings = onOpenSettings,
-        onOpenPeriod = onOpenPeriod
+        onOpenPeriod = onOpenPeriod,
+        moneySummary = if (showMoneyStrip) monthMoneySummary else null,
+        onQuickLogMoney = { quickMoneyDirection = it },
     )
+
+    quickMoneyDirection?.let { direction ->
+        QuickMoneyDialog(
+            direction = direction,
+            defaultCurrency = monthMoneySummary.primary?.currency ?: "NPR",
+            onDismiss = { quickMoneyDirection = null },
+            onSave = { amount, currency, memo ->
+                viewModel.logMoneyTransaction(direction, amount, currency, memo)
+                quickMoneyDirection = null
+            }
+        )
+    }
 
     if (logSheetOpen) LogSheet(onDismiss = { logSheetOpen = false })
 
@@ -286,7 +304,9 @@ fun HomeScreenContent(
     loadFailed: Boolean = false,
     onRetry: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    onOpenPeriod: (HistoryPeriod) -> Unit = {}
+    onOpenPeriod: (HistoryPeriod) -> Unit = {},
+    moneySummary: MonthMoneySummary? = null,
+    onQuickLogMoney: (MoneyDirection) -> Unit = {},
 ) {
     val primary = state.running.firstOrNull()
     val secondary = state.running.drop(1)
@@ -329,6 +349,15 @@ fun HomeScreenContent(
                     onSelect = { if (it != HistoryPeriod.DAY) onOpenPeriod(it) },
                     modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                 )
+            }
+            if (moneySummary != null) {
+                item(key = "money-strip") {
+                    MonthMoneyStrip(
+                        summary = moneySummary,
+                        onQuickLog = onQuickLogMoney,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                    )
+                }
             }
 
             if (showRunning) {

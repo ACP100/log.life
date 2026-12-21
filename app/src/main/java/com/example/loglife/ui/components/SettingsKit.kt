@@ -200,15 +200,20 @@ fun NavRow(
     onClick: () -> Unit,
     subtitle: String? = null,
     value: String? = null,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    iconTint: Color? = null,
+    badge: (@Composable RowScope.() -> Unit)? = null,
 ) {
     CardRow(
         title = title,
         subtitle = subtitle,
         onClick = onClick,
-        leading = icon?.let { { IconTile(it) } }
+        leading = icon?.let { { IconTile(it, tint = iconTint) } }
     ) {
-        if (value != null) {
+        if (badge != null) {
+            badge()
+            Spacer(Modifier.width(6.dp))
+        } else if (value != null) {
             Text(value, style = sheetMono(13.sp, color = HomeInkSecondary))
             Spacer(Modifier.width(6.dp))
         }
@@ -217,15 +222,17 @@ fun NavRow(
 }
 
 @Composable
-fun IconTile(icon: ImageVector) {
+fun IconTile(icon: ImageVector, tint: Color? = null) {
+    val bg = tint?.copy(alpha = 0.12f) ?: SheetMuted
+    val fg = tint ?: HomeInk
     Box(
         Modifier
             .size(40.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(SheetMuted),
+            .background(bg),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = HomeInk, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
     }
 }
 

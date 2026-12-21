@@ -12,10 +12,16 @@ import com.example.loglife.data.repository.DeletedLog
 import com.example.loglife.data.repository.EventInstanceRepository
 import com.example.loglife.data.repository.EventTypeRepository
 import com.example.loglife.data.repository.PlanRepository
+import com.example.loglife.data.settings.AppSettings
 import com.example.loglife.data.settings.AppSettingsRepository
+import com.example.loglife.notifications.MoneyDirection
+import com.example.loglife.notifications.MoneyNotificationListenerService
 import com.example.loglife.notifications.PlanReminders
 import com.example.loglife.ui.home.LogContext
+import com.example.loglife.ui.home.MonthMoneySummary
 import com.example.loglife.ui.home.buildLogContext
+import com.example.loglife.ui.home.buildMonthMoneySummary
+import com.example.loglife.ui.home.formatMoneyAmount
 import com.example.loglife.ui.widgets.WidgetSync
 import com.example.loglife.util.DateTimeUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -100,6 +106,31 @@ class MainViewModel @Inject constructor(
         .map { types -> types.filter { !it.archived } }
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Incoming/outgoing money totals and entries for the current device-local month. */
+    val monthMoneySummary: StateFlow<MonthMoneySummary> = combine(currentDay, reload) { day, _ -> day }
+        .flatMapLatest { day ->
+            val zone = ZoneId.systemDefault()
+            val firstOfMonth = day.withDayOfMonth(1)
+            val monthStart = firstOfMonth.atStartOfDay(zone).toInstant().toEpochMilli()
+            val monthEnd = firstOfMonth.plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            combine(
+                eventInstanceRepository.getEventInstancesWithTypeOverlapping(monthStart, monthEnd),
+                notesByLog,
+            ) { rows, notes -> buildMonthMoneySummary(rows, notes, day) }
+        }
+        .catch { emit(MonthMoneySummary()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MonthMoneySummary())
+
+    /** Show the home money strip when auto-log is enabled or this month already has money logs. */
+    val showMoneyStrip: StateFlow<Boolean> = combine(
+        settings.settings ?: MutableStateFlow(AppSettings()),
+        monthMoneySummary,
+    ) { appSettings, summary ->
+        appSettings.moneyAutoLog.enabled || !summary.isEmpty
+    }
+        .catch { emit(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _undo = MutableStateFlow<UndoDelete?>(null)
     val undo: StateFlow<UndoDelete?> = _undo.asStateFlow()
@@ -249,6 +280,53 @@ class MainViewModel @Inject constructor(
             } else {
                 eventInstanceRepository.insertEventInstance(EventInstance(eventTypeId = eventTypeId, startTime = now))
             }
+            notifyWidgets()
+        }
+    }
+
+    /** Logs a manual cash/money entry as "Money In" or "Money Out" under Finance. */
+    fun logMoneyTransaction(direction: MoneyDirection, amount: Double, currency: String, memo: String) {
+        if (amount <= 0.0) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val name = if (direction == MoneyDirection.INCOMING) {
+                MoneyNotificationListenerService.EVENT_MONEY_IN
+            } else {
+                MoneyNotificationListenerService.EVENT_MONEY_OUT
+            }
+            val existing = typeRepository.getEventTypeByName(name)
+            val typeId = if (existing != null) {
+                if (existing.archived) {
+                    typeRepository.updateEventType(existing.copy(archived = false, updatedAt = now))
+                }
+                existing.id
+            } else {
+                typeRepository.insertEventType(
+                    EventType(
+                        name = name,
+                        icon = if (direction == MoneyDirection.INCOMING) "arrow_downward" else "arrow_upward",
+                        eventMode = EventMode.INSTANT,
+                        category = MoneyNotificationListenerService.CATEGORY_FINANCE,
+                        showInWidget = false,
+                        color = if (direction == MoneyDirection.INCOMING) "#2E9E6B" else "#C25050",
+                    )
+                )
+            }
+            val sign = if (direction == MoneyDirection.INCOMING) "+" else "-"
+            val cleanMemo = memo.trim()
+            val formatted = "$sign${formatMoneyAmount(currency, amount)}"
+            val summary = if (cleanMemo.isNotEmpty()) "$formatted · $cleanMemo" else "$formatted · Cash"
+            val logId = eventInstanceRepository.insertEventInstance(
+                EventInstance(
+                    eventTypeId = typeId,
+                    startTime = now,
+                    endTime = null,
+                    note = summary,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+            )
+            eventInstanceRepository.addNote(logId, summary, now)
             notifyWidgets()
         }
     }

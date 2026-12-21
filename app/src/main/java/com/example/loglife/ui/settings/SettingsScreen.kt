@@ -8,6 +8,12 @@ import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,12 +22,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
@@ -38,6 +49,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -52,10 +65,11 @@ import com.example.loglife.data.settings.AppSettings
 import com.example.loglife.data.settings.ConcurrentPolicy
 import com.example.loglife.data.settings.ThemeMode
 import com.example.loglife.data.settings.WeekStart
+import com.example.loglife.notifications.MoneyNotificationListenerService
 import com.example.loglife.ui.components.CardDivider
 import com.example.loglife.ui.components.CardRow
+import com.example.loglife.ui.components.IconTile
 import com.example.loglife.ui.components.NavRow
-import com.example.loglife.ui.components.RadioRow
 import com.example.loglife.ui.components.SectionLabel
 import com.example.loglife.ui.components.Segmented
 import com.example.loglife.ui.components.SegmentedBlock
@@ -66,11 +80,15 @@ import com.example.loglife.ui.components.TileButton
 import com.example.loglife.ui.components.ToggleRow
 import com.example.loglife.ui.home.HomeSnackbar
 import com.example.loglife.ui.theme.HomeAccent
+import com.example.loglife.ui.theme.HomeDestructive
+import com.example.loglife.ui.theme.HomeInk
+import com.example.loglife.ui.theme.HomeInkMuted
 import com.example.loglife.ui.theme.HomeInkSecondary
 import com.example.loglife.ui.theme.LoglifeTheme
+import com.example.loglife.ui.theme.SheetDivider
+import com.example.loglife.ui.theme.SheetMuted
 import com.example.loglife.ui.theme.sheetMono
 import com.example.loglife.ui.theme.sheetText
-import com.example.loglife.notifications.MoneyNotificationListenerService
 import com.example.loglife.ui.widgets.WidgetPlacement
 import com.example.loglife.util.formatClock
 import java.text.NumberFormat
@@ -197,8 +215,112 @@ fun SettingsContent(
     onLicences: () -> Unit,
 ) {
     val number = remember { NumberFormat.getIntegerInstance() }
+    val eventsTint = Color(0xFF4C6FE0)
+    val widgetsTint = Color(0xFFC98A1E)
+    val moneyTint = Color(0xFF2E9E6B)
+
     SettingsPage(title = "Settings") {
-        SectionLabel("Display")
+        // Quiet at-a-glance stats bar
+        SettingsStatsBar(
+            logs = number.format(counts.logs),
+            events = number.format(counts.events),
+            categories = number.format(counts.categories),
+        )
+
+        // Core feature hub right at the top
+        SectionLabel("Manage")
+        SettingsCard {
+            NavRow(
+                title = "Events & categories",
+                subtitle = "Rename, recolour, archive, restore",
+                value = "${counts.events} · ${counts.categories}",
+                icon = Icons.Outlined.Category,
+                iconTint = eventsTint,
+                onClick = onOpenEvents,
+            )
+            CardDivider()
+            NavRow(
+                title = "Widgets",
+                subtitle = "1×1 tiles, deck, taps & look",
+                value = "$placedWidgets placed",
+                icon = Icons.Outlined.Widgets,
+                iconTint = widgetsTint,
+                onClick = onOpenWidgets,
+            )
+            CardDivider()
+            NavRow(
+                title = "Auto-log money",
+                subtitle = "From bank apps & SMS notifications",
+                icon = Icons.Outlined.AccountBalanceWallet,
+                iconTint = moneyTint,
+                badge = {
+                    val (label, dotColor) = when {
+                        !settings.moneyAutoLog.enabled -> "Off" to null
+                        !moneyNotificationAccess -> "Needs access" to widgetsTint
+                        else -> "On" to moneyTint
+                    }
+                    StatusPill(label = label, dotColor = dotColor)
+                },
+                onClick = onOpenMoneyAutoLog,
+            )
+        }
+
+        SectionLabel("Sessions & notifications")
+        SettingsCard {
+            SegmentedBlock(
+                title = "When another session runs",
+                subtitle = settings.concurrent.subtitle,
+                content = {
+                    Segmented(
+                        options = ConcurrentPolicy.entries,
+                        selected = settings.concurrent,
+                        label = { it.shortLabel },
+                        onSelect = { policy -> onUpdate { it.copy(concurrent = policy) } },
+                        description = "When another session runs",
+                    )
+                },
+            )
+            CardDivider()
+            ToggleRow(
+                title = "Ongoing notification",
+                subtitle = "Live timer and Stop button while running",
+                checked = settings.ongoingNotification,
+                onCheckedChange = { on ->
+                    if (on) onEnableNotifications { it.copy(ongoingNotification = true) }
+                    else onUpdate { it.copy(ongoingNotification = false) }
+                },
+            )
+            CardDivider()
+            ToggleRow(
+                title = "Long-running reminder",
+                subtitle = "Nudge me if I forgot to stop a session",
+                checked = settings.reminderEnabled,
+                onCheckedChange = { on ->
+                    if (on) onEnableNotifications { it.copy(reminderEnabled = true) }
+                    else onUpdate { it.copy(reminderEnabled = false) }
+                },
+            )
+            AnimatedVisibility(
+                visible = settings.reminderEnabled,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column {
+                    CardDivider()
+                    CardRow(title = "After running for", titleColor = HomeInkSecondary) {
+                        Stepper(
+                            value = settings.reminderHours,
+                            range = AppSettings.REMINDER_HOURS,
+                            onChange = { h -> onUpdate { it.copy(reminderHours = h) } },
+                            label = "Reminder after",
+                            format = { "$it h" },
+                        )
+                    }
+                }
+            }
+        }
+
+        SectionLabel("Appearance & time")
         SettingsCard {
             SegmentedBlock("Theme", content = {
                 Segmented(
@@ -206,119 +328,36 @@ fun SettingsContent(
                     selected = settings.theme,
                     label = { it.label },
                     onSelect = { mode -> onUpdate { it.copy(theme = mode) } },
-                    description = "Theme"
+                    description = "Theme",
                 )
             })
             CardDivider()
-            SegmentedBlock("Clock", value = "since ${formatClock(System.currentTimeMillis())}", content = {
+            SegmentedBlock("Clock", value = formatClock(System.currentTimeMillis()), content = {
                 Segmented(
                     options = listOf(true, false),
                     selected = settings.clock24h,
                     label = { if (it) "24-hour" else "12-hour" },
                     onSelect = { is24 -> onUpdate { it.copy(clock24h = is24) } },
-                    description = "Clock"
+                    description = "Clock",
                 )
             })
             CardDivider()
-            SegmentedBlock("Week starts on", subtitle = "Used by History and the week totals", content = {
+            SegmentedBlock("Week starts on", subtitle = "Used by History and week totals", content = {
                 Segmented(
                     options = WeekStart.entries,
                     selected = settings.weekStart,
                     label = { it.label },
                     onSelect = { day -> onUpdate { it.copy(weekStart = day) } },
-                    description = "Week starts on"
+                    description = "Week starts on",
                 )
             })
         }
 
-        SectionLabel("Logging")
-        SettingsCard {
-            Text(
-                "Starting a session while another runs",
-                style = sheetText(16.sp, FontWeight.SemiBold),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
-            )
-            ConcurrentPolicy.entries.forEach { policy ->
-                CardDivider()
-                RadioRow(
-                    title = policy.title,
-                    subtitle = policy.subtitle,
-                    selected = settings.concurrent == policy,
-                    onClick = { onUpdate { it.copy(concurrent = policy) } }
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        SettingsCard {
-            NavRow(
-                title = "Events & categories",
-                subtitle = "Rename, recolour, archive, restore",
-                value = "${counts.events} · ${counts.categories}",
-                icon = Icons.Outlined.Category,
-                onClick = onOpenEvents
-            )
-            CardDivider()
-            NavRow(
-                title = "Widgets",
-                subtitle = "Favourites, taps, look",
-                value = "$placedWidgets placed",
-                icon = Icons.Outlined.Widgets,
-                onClick = onOpenWidgets
-            )
-            CardDivider()
-            NavRow(
-                title = "Auto-log money",
-                subtitle = "From bank apps & SMS notifications",
-                value = when {
-                    !settings.moneyAutoLog.enabled -> "Off"
-                    !moneyNotificationAccess -> "Needs access"
-                    else -> "On"
-                },
-                icon = Icons.Outlined.AccountBalanceWallet,
-                onClick = onOpenMoneyAutoLog
-            )
-        }
-
-        SectionLabel("Notifications")
-        SettingsCard {
-            ToggleRow(
-                title = "While a session runs",
-                subtitle = "Ongoing notification with a timer and Stop",
-                checked = settings.ongoingNotification,
-                onCheckedChange = { on ->
-                    if (on) onEnableNotifications { it.copy(ongoingNotification = true) }
-                    else onUpdate { it.copy(ongoingNotification = false) }
-                }
-            )
-            CardDivider()
-            ToggleRow(
-                title = "Long-running reminder",
-                subtitle = "Nudge me if I forgot to stop",
-                checked = settings.reminderEnabled,
-                onCheckedChange = { on ->
-                    if (on) onEnableNotifications { it.copy(reminderEnabled = true) }
-                    else onUpdate { it.copy(reminderEnabled = false) }
-                }
-            )
-            if (settings.reminderEnabled) {
-                CardDivider()
-                CardRow(title = "After running for", titleColor = HomeInkSecondary) {
-                    Stepper(
-                        value = settings.reminderHours,
-                        range = AppSettings.REMINDER_HOURS,
-                        onChange = { h -> onUpdate { it.copy(reminderHours = h) } },
-                        label = "Reminder after",
-                        format = { "$it h" }
-                    )
-                }
-            }
-        }
-
-        SectionLabel("Data")
+        SectionLabel("Data & backup")
         SettingsCard {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Export", style = sheetText(16.sp, FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                    Text("Export logs", style = sheetText(16.sp, FontWeight.SemiBold), modifier = Modifier.weight(1f))
                     Text("${number.format(counts.logs)} logs", style = sheetMono(13.sp, color = HomeInkSecondary))
                 }
                 Spacer(Modifier.height(10.dp))
@@ -328,27 +367,96 @@ fun SettingsContent(
                 }
             }
             CardDivider()
-            NavRow(title = "Restore from a backup", subtitle = "Replaces what’s on this phone", onClick = onRestore)
-            CardDivider()
-            Text(
-                "Delete all data…",
-                style = sheetText(16.sp, FontWeight.SemiBold, HomeAccent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clickable(onClick = onDeleteAll)
-                    .padding(horizontal = 16.dp, vertical = 18.dp)
+            NavRow(
+                title = "Restore from backup",
+                subtitle = "Replaces everything on this phone",
+                icon = Icons.Outlined.Restore,
+                onClick = onRestore,
             )
         }
 
-        SectionLabel("About")
+        Spacer(Modifier.height(14.dp))
         SettingsCard {
-            CardRow(title = "Version") {
-                Text(versionName, style = sheetMono(14.sp, color = HomeInkSecondary))
-            }
-            CardDivider()
-            NavRow(title = "Open-source licences", onClick = onLicences)
+            CardRow(
+                title = "Delete all data…",
+                subtitle = "Permanently clears all logs and events",
+                titleColor = HomeDestructive,
+                leading = { IconTile(Icons.Outlined.DeleteOutline, tint = HomeDestructive) },
+                onClick = onDeleteAll,
+            )
         }
+
+        // Clean editorial footer
+        Spacer(Modifier.height(24.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "log.life v$versionName",
+                style = sheetMono(12.sp, color = HomeInkMuted),
+            )
+            Text(
+                "  ·  ",
+                style = sheetMono(12.sp, color = HomeInkMuted),
+            )
+            Text(
+                "Open-source licences",
+                style = sheetText(12.sp, FontWeight.Medium, HomeInkSecondary),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onLicences)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsStatsBar(logs: String, events: String, categories: String) {
+    SettingsCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatCell(value = logs, label = "LOGS", modifier = Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(26.dp).background(SheetDivider))
+            StatCell(value = events, label = "EVENTS", modifier = Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(26.dp).background(SheetDivider))
+            StatCell(value = categories, label = "CATEGORIES", modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun StatCell(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = sheetMono(18.sp, FontWeight.SemiBold, HomeInk))
+        Spacer(Modifier.height(2.dp))
+        Text(label, style = sheetText(10.sp, FontWeight.SemiBold, HomeInkMuted, letterSpacing = 1.sp))
+    }
+}
+
+@Composable
+private fun StatusPill(label: String, dotColor: Color?) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(dotColor?.copy(alpha = 0.14f) ?: SheetMuted)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (dotColor != null) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(
+            label,
+            style = sheetMono(12.sp, FontWeight.Medium, dotColor ?: HomeInkSecondary),
+        )
     }
 }
 
@@ -367,18 +475,18 @@ private val WeekStart.label: String
         WeekStart.SUNDAY -> "Sun"
     }
 
-private val ConcurrentPolicy.title: String
+private val ConcurrentPolicy.shortLabel: String
     get() = when (this) {
-        ConcurrentPolicy.ASK -> "Ask each time"
-        ConcurrentPolicy.KEEP_BOTH -> "Keep both running"
-        ConcurrentPolicy.STOP_OTHER -> "Stop the other one"
+        ConcurrentPolicy.ASK -> "Ask"
+        ConcurrentPolicy.KEEP_BOTH -> "Keep both"
+        ConcurrentPolicy.STOP_OTHER -> "Stop other"
     }
 
 private val ConcurrentPolicy.subtitle: String
     get() = when (this) {
-        ConcurrentPolicy.ASK -> "Show Keep both / Stop the other"
-        ConcurrentPolicy.KEEP_BOTH -> "Sessions can overlap"
-        ConcurrentPolicy.STOP_OTHER -> "Only one session at a time"
+        ConcurrentPolicy.ASK -> "Ask whether to keep both or stop the other"
+        ConcurrentPolicy.KEEP_BOTH -> "Sessions can overlap freely"
+        ConcurrentPolicy.STOP_OTHER -> "Automatically stop the previous session"
     }
 
 private fun versionName(context: Context): String = try {
