@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,20 +66,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Chooses what one Quick buttons widget shows: the shared favourites, or
- * events picked for this widget alone (in tap order; one for a 1×1).
+ * Chooses what Quick buttons widgets show: pick one or more events (each
+ * becomes its own 1×1 tile on the home screen), or follow the shared
+ * favourites.
  *
- * Runs when the widget is placed (android:configure), on long-press →
- * reconfigure (Android 12+), from the widget's "Pick events" state and from
- * Settings → Widgets → Quick buttons.
+ * Runs when a widget is placed (android:configure), on long-press →
+ * reconfigure (Android 12+), from the widget's "Pick events" state, and in
+ * batch-pin mode from Settings → Widgets → Quick buttons.
  */
 class QuickButtonsConfigureActivity : ComponentActivity() {
 
     companion object {
+        private const val EXTRA_BATCH_PIN = "extra_batch_pin"
+        private const val PIN_AFTER_CONFIGURE_DELAY_MS = 350L
+
         fun intent(context: Context, appWidgetId: Int): Intent =
             Intent(context, QuickButtonsConfigureActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+
+        /** Opens the picker from inside the app to pin one or more 1×1 tiles. */
+        fun batchPinIntent(context: Context): Intent =
+            Intent(context, QuickButtonsConfigureActivity::class.java).apply {
+                putExtra(EXTRA_BATCH_PIN, true)
             }
     }
 
@@ -86,14 +97,27 @@ class QuickButtonsConfigureActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setResult(RESULT_CANCELED)
+        val batchPin = intent?.getBooleanExtra(EXTRA_BATCH_PIN, false) == true
         val appWidgetId = intent?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
-        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+        val hasHostWidget = !batchPin && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID
+        if (!batchPin && !hasHostWidget) {
             finish()
             return
         }
         val app = application as LogLifeApplication
-        val initial = QuickButtonsStore.get(this, appWidgetId)
+        val isReconfigure = hasHostWidget && QuickButtonsStore.isConfigured(this, appWidgetId)
+        val initial = if (hasHostWidget) QuickButtonsStore.get(this, appWidgetId) else null
+        val canPin = WidgetPlacement.canPin(this)
+        val isSingleCell = if (!isReconfigure) {
+            true
+        } else {
+            val opts = AppWidgetManager.getInstance(this).getAppWidgetOptions(appWidgetId)
+            val width = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            WidgetPlacement.cells(width, default = 1) <= 1
+        }
+        val separateTiles = (!hasHostWidget || isSingleCell) && canPin
+        val defaultCustom = !isReconfigure || initial != null
 
         var types by mutableStateOf<List<EventType>?>(null)
         lifecycleScope.launch {
@@ -106,12 +130,44 @@ class QuickButtonsConfigureActivity : ComponentActivity() {
                     QuickButtonsPicker(
                         types = types,
                         initialPicked = initial,
+                        defaultCustom = defaultCustom,
+                        separateTiles = separateTiles,
+                        hasHostWidget = hasHostWidget,
+                        isReconfigure = isReconfigure,
                         onCancel = ::finish,
                         onDone = { picked ->
-                            QuickButtonsStore.set(app, appWidgetId, picked)
-                            WidgetSync.refreshAll(app)
-                            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
-                            finish()
+                            if (picked == null) {
+                                if (hasHostWidget) {
+                                    QuickButtonsStore.set(app, appWidgetId, null)
+                                    WidgetSync.refreshAll(app)
+                                    setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
+                                } else {
+                                    WidgetPlacement.requestPin(app, WidgetKind.BUTTONS)
+                                }
+                                finish()
+                                return@QuickButtonsPicker
+                            }
+                            val plan = planTileCreation(
+                                picked = picked,
+                                hasHostWidget = hasHostWidget,
+                                separateTiles = separateTiles,
+                            )
+                            if (hasHostWidget) {
+                                QuickButtonsStore.set(app, appWidgetId, plan.hostPicked)
+                                WidgetSync.refreshAll(app)
+                                setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
+                                finish()
+                                if (plan.toPin.isNotEmpty()) {
+                                    // Let the launcher finish placing the first widget before showing the next pin dialog.
+                                    Handler(Looper.getMainLooper()).postDelayed(
+                                        { QuickButtonsPinner.pinNextWithPreview(app, plan.toPin) },
+                                        PIN_AFTER_CONFIGURE_DELAY_MS,
+                                    )
+                                }
+                            } else {
+                                QuickButtonsPinner.pinNextWithPreview(app, plan.toPin)
+                                finish()
+                            }
                         }
                     )
                 }
@@ -136,16 +192,20 @@ internal fun togglePick(picked: List<Long>, id: Long, max: Int): List<Long> = wh
 
 /**
  * [onDone] gets the picked ids in order, or null to follow favourites.
- * [initialPicked] null = currently following favourites.
+ * [initialPicked] null = currently following favourites (or not yet configured).
  */
 @Composable
 fun QuickButtonsPicker(
     types: List<EventType>?,
     initialPicked: List<Long>?,
+    defaultCustom: Boolean = initialPicked != null,
+    separateTiles: Boolean = true,
+    hasHostWidget: Boolean = true,
+    isReconfigure: Boolean = false,
     onCancel: () -> Unit,
     onDone: (List<Long>?) -> Unit,
 ) {
-    var custom by rememberSaveable { mutableStateOf(initialPicked != null) }
+    var custom by rememberSaveable { mutableStateOf(defaultCustom) }
     var picked by rememberSaveable(stateSaver = listSaver(save = { it }, restore = { it })) {
         mutableStateOf(
             initialPicked.orEmpty().let { ids ->
@@ -158,32 +218,47 @@ fun QuickButtonsPicker(
         val pruned = picked.filter { it in valid }
         if (pruned.size != picked.size) picked = pruned
     }
-    val max = QuickButtonsWidgetProvider.MAX_BUTTONS
+    val max = if (separateTiles) Int.MAX_VALUE else QuickButtonsWidgetProvider.MAX_BUTTONS
 
     SettingsPage(
         title = "Quick buttons",
         backLabel = "Cancel",
         onBack = onCancel,
-        subtitle = "Choose what this widget shows. Shrink it to 1×1 for a single button."
+        subtitle = if (separateTiles) {
+            "Pick one or more events. Each becomes its own 1×1 tile on your home screen."
+        } else {
+            "Choose what this widget shows. Resize to 1×1 for a single button."
+        }
     ) {
         SettingsCard {
+            RadioRow(
+                title = "Pick events",
+                subtitle = if (separateTiles) {
+                    "Each selected event becomes a 1×1 tile"
+                } else {
+                    "Just for this widget, in the order you tap them"
+                },
+                selected = custom,
+                onClick = { custom = true }
+            )
+            CardDivider()
             RadioRow(
                 title = "Your favourites",
                 subtitle = "Same order as the deck; changes everywhere",
                 selected = !custom,
                 onClick = { custom = false }
             )
-            CardDivider()
-            RadioRow(
-                title = "Pick events",
-                subtitle = "Just for this widget, in the order you tap them",
-                selected = custom,
-                onClick = { custom = true }
-            )
         }
 
         if (custom) {
-            SectionLabel("Buttons", trailing = "${picked.size} / $max")
+            SectionLabel(
+                if (separateTiles) "Tiles" else "Buttons",
+                trailing = if (separateTiles) {
+                    if (picked.isEmpty()) "1×1 each" else "${picked.size} selected"
+                } else {
+                    "${picked.size} / $max"
+                }
+            )
             when {
                 types == null -> Unit
                 types.isEmpty() -> Text(
@@ -209,8 +284,10 @@ fun QuickButtonsPicker(
         Spacer(Modifier.height(16.dp))
         TileButton(
             label = when {
-                !custom -> "Use favourites"
+                !custom -> if (hasHostWidget) "Use favourites" else "Add favourites tile"
                 picked.isEmpty() -> "Pick at least one event"
+                separateTiles && picked.size == 1 -> if (isReconfigure) "Use 1 tile" else "Add 1 tile"
+                separateTiles -> if (isReconfigure) "Update tile + add ${picked.size - 1} more" else "Add ${picked.size} tiles"
                 picked.size == 1 -> "Use 1 button"
                 else -> "Use ${picked.size} buttons"
             },

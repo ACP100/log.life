@@ -43,4 +43,35 @@ class QuickButtonsPickTest {
         assertThat(pickable(all).map { it.name })
             .containsExactly("Gym", "Coffee", "Art", "Reading").inOrder()
     }
+
+    @Test
+    fun `quick buttons default to a single 1x1 tile`() {
+        assertThat(QuickButtonsWidgetProvider.DEFAULT_BUTTONS).isEqualTo(1)
+    }
+
+    @Test
+    fun `selecting multiple events on a 1x1 widget assigns the first and pins the rest separately`() {
+        val plan = planTileCreation(listOf(3L, 1L, 2L), hasHostWidget = true, separateTiles = true)
+        assertThat(plan.hostPicked).containsExactly(3L)
+        assertThat(plan.toPin).containsExactly(1L, 2L).inOrder()
+    }
+
+    @Test
+    fun `batch pinning from settings pins every selected event as its own 1x1 tile`() {
+        val plan = planTileCreation(listOf(3L, 1L, 3L, 2L), hasHostWidget = false, separateTiles = true)
+        assertThat(plan.hostPicked).isNull()
+        assertThat(plan.toPin).containsExactly(3L, 1L, 2L).inOrder()
+    }
+
+    @Test
+    fun `wide widget or non-pinning launcher keeps multiple buttons on one widget up to max`() {
+        val plan = planTileCreation(
+            listOf(1L, 2L, 3L, 4L),
+            hasHostWidget = true,
+            separateTiles = false,
+            maxButtonsPerWidget = 3,
+        )
+        assertThat(plan.hostPicked).containsExactly(1L, 2L, 3L).inOrder()
+        assertThat(plan.toPin).isEmpty()
+    }
 }

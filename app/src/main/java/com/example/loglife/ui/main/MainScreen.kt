@@ -29,6 +29,7 @@ import com.example.loglife.navigation.EventsDestination
 import com.example.loglife.navigation.EventDetailDestination
 import com.example.loglife.navigation.HistoryDestination
 import com.example.loglife.navigation.HomeDestination
+import com.example.loglife.navigation.MoneyAutoLogDestination
 import com.example.loglife.navigation.NavigationViewModel
 import com.example.loglife.navigation.SettingsDestination
 import com.example.loglife.navigation.TodayWidgetDestination
@@ -43,6 +44,7 @@ import com.example.loglife.ui.home.HomeScreenContent
 import com.example.loglife.ui.home.buildHomeUiState
 import com.example.loglife.ui.settings.DeleteDataScreen
 import com.example.loglife.ui.settings.EventsScreen
+import com.example.loglife.ui.settings.MoneyAutoLogScreen
 import com.example.loglife.ui.settings.SettingsScreen
 import com.example.loglife.ui.theme.LoglifeTheme
 import com.example.loglife.ui.widgetmanager.WidgetDetailScreen
@@ -127,9 +129,11 @@ fun MainScreen(
                 is SettingsDestination -> SettingsScreen(
                     onOpenEvents = { navViewModel.navigateTo(EventsDestination) },
                     onOpenWidgets = { navViewModel.navigateTo(WidgetManagerDestination) },
+                    onOpenMoneyAutoLog = { navViewModel.navigateTo(MoneyAutoLogDestination) },
                     onOpenDeleteData = { navViewModel.navigateTo(DeleteDataDestination) }
                 )
                 is EventsDestination -> EventsScreen(onBack = { navViewModel.navigateBack() })
+                is MoneyAutoLogDestination -> MoneyAutoLogScreen(onBack = { navViewModel.navigateBack() })
                 is DeleteDataDestination -> DeleteDataScreen(
                     onBack = { navViewModel.navigateBack() },
                     onDeleted = { navViewModel.navigateTo(HomeDestination) }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Quick buttons. Resizes down to a single 1x1 button. Placing (or, on
-     Android 12+, long-press → reconfigure) asks which events it shows. -->
+<!-- Quick buttons: 1x1 tile by default, resizable wider. Placing (or, on
+     Android 12+, long-press → reconfigure) asks which event(s) it shows. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:label="@string/quick_buttons_label"
     android:description="@string/quick_buttons_description"
@@ -8,7 +8,7 @@
     android:minHeight="40dp"
     android:minResizeWidth="40dp"
     android:minResizeHeight="40dp"
-    android:targetCellWidth="4"
+    android:targetCellWidth="1"
     android:targetCellHeight="1"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/quick_buttons_widget"

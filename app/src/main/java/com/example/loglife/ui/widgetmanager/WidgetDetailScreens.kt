@@ -184,14 +184,20 @@ private fun PlacedButtons(state: WidgetsState, placed: List<PlacedWidget>) {
         }
         if (placed.isNotEmpty()) CardDivider()
         AddRow(
-            label = "Add quick buttons to your home screen",
+            label = "Add 1×1 quick buttons to your home screen",
             enabled = true,
-            onClick = { WidgetPlacement.requestPin(context, WidgetKind.BUTTONS) }
+            onClick = {
+                if (WidgetPlacement.canPin(context)) {
+                    context.startActivity(QuickButtonsConfigureActivity.batchPinIntent(context))
+                } else {
+                    WidgetPlacement.requestPin(context, WidgetKind.BUTTONS)
+                }
+            }
         )
     }
     Text(
-        "Shrink a Quick buttons widget to 1×1 for a single button, then pick its event. " +
-            "You can also long-press a widget on your home screen to change it.",
+        "Quick buttons are 1×1 tiles by default. Pick multiple events at once to add a separate 1×1 tile for each, " +
+            "or long-press a tile on your home screen to change or resize it.",
         style = sheetText(13.sp, color = HomeInkSecondary),
         modifier = Modifier.padding(start = 4.dp, top = 12.dp)
     )

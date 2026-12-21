@@ -74,6 +74,11 @@
                 android:resource="@xml/quick_buttons_widget_info" />
         </receiver>
 
+        <!-- Binds each pinned 1x1 Quick button tile to its event and chains the next pin -->
+        <receiver
+            android:name=".ui.widgets.QuickButtonsPinReceiver"
+            android:exported="false" />
+
         <!-- Picks the events for one Quick buttons widget. Exported: the
              launcher starts it when the widget is placed or reconfigured. -->
         <activity
@@ -98,6 +103,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/today_stats_widget_info" />
         </receiver>
+
+        <!-- Watches banking/wallet/SMS notifications on-device to auto-log money -->
+        <service
+            android:name=".notifications.MoneyNotificationListenerService"
+            android:exported="true"
+            android:label="Money auto-logger"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

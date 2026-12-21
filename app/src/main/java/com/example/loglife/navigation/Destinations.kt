@@ -23,6 +23,9 @@ object SettingsDestination : Destination
 /** Settings → Events & categories. */
 object EventsDestination : Destination
 
+/** Settings → Auto-log money. */
+object MoneyAutoLogDestination : Destination
+
 /** Settings → Delete all data. */
 object DeleteDataDestination : Destination
 

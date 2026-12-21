@@ -74,6 +74,7 @@ import com.example.loglife.ui.theme.eventColor
 import com.example.loglife.ui.theme.sheetMono
 import com.example.loglife.ui.theme.sheetText
 import com.example.loglife.ui.widgets.PlacedWidget
+import com.example.loglife.ui.widgets.QuickButtonsConfigureActivity
 import com.example.loglife.ui.widgets.WidgetKind
 import com.example.loglife.ui.widgets.WidgetPlacement
 import com.example.loglife.ui.widgets.WidgetSync
@@ -112,7 +113,13 @@ fun WidgetManagerScreen(
         canPin = remember { WidgetPlacement.canPin(context) },
         onBack = onBack,
         onOpenWidget = onOpenWidget,
-        onAddWidget = { WidgetPlacement.requestPin(context, it) },
+        onAddWidget = { kind ->
+            if (kind == WidgetKind.BUTTONS) {
+                context.startActivity(QuickButtonsConfigureActivity.batchPinIntent(context))
+            } else {
+                WidgetPlacement.requestPin(context, kind)
+            }
+        },
         onReorder = viewModel::reorder,
         onRemoveFavourite = { viewModel.setFavourite(it, false) },
         onAddFavourite = { adding = true },

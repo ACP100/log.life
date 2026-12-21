@@ -19,15 +19,21 @@ object QuickButtonsStore {
             ?.split(',')?.mapNotNull { it.toLongOrNull() }
             ?.takeIf { it.isNotEmpty() }
 
+    /** True once the widget has been configured (either custom events or favourites). */
+    fun isConfigured(context: Context, appWidgetId: Int): Boolean =
+        prefs(context).contains(key(appWidgetId))
+
     /** Saves picked events, or follows favourites again when [eventTypeIds] is null/empty. */
     fun set(context: Context, appWidgetId: Int, eventTypeIds: List<Long>?) {
         prefs(context).edit().apply {
-            if (eventTypeIds.isNullOrEmpty()) remove(key(appWidgetId))
+            if (eventTypeIds.isNullOrEmpty()) putString(key(appWidgetId), "")
             else putString(key(appWidgetId), eventTypeIds.joinToString(","))
         }.apply()
     }
 
-    fun remove(context: Context, appWidgetId: Int) = set(context, appWidgetId, null)
+    fun remove(context: Context, appWidgetId: Int) {
+        prefs(context).edit().remove(key(appWidgetId)).apply()
+    }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

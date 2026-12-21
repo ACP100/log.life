@@ -26,7 +26,11 @@ object WidgetPlacement {
             // Portrait height is MAX_HEIGHT; fall back to MIN_HEIGHT.
             val height = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
                 .takeIf { it > 0 } ?: opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            PlacedWidget(id, cells(width, default = 4), cells(height, default = if (kind == WidgetKind.BUTTONS) 1 else 2))
+            PlacedWidget(
+                id,
+                cells(width, default = if (kind == WidgetKind.BUTTONS) 1 else 4),
+                cells(height, default = if (kind == WidgetKind.BUTTONS) 1 else 2),
+            )
         }
     } catch (_: Exception) {
         emptyList()

@@ -20,9 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Quick buttons: one-tap circles (4 on a 4x1, more or fewer as the widget is
- * resized, down to a single 1x1 button). Same tap rules as the deck
- * ([WidgetActions]); a running session's circle turns ink with a live timer.
+ * Quick buttons: one-tap circles (1×1 tile by default, resizable wider for
+ * multiple buttons). Same tap rules as the deck ([WidgetActions]); a running
+ * session's circle turns ink with a live timer.
  *
  * Each placed widget either follows the shared favourites or shows events
  * picked for it alone ([QuickButtonsStore], set in
@@ -38,12 +38,36 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
         /** Width one button needs (dp). */
         private const val SLOT_DP = 72
         const val MAX_BUTTONS = 6
-        const val DEFAULT_BUTTONS = 4
+        const val DEFAULT_BUTTONS = 1
 
         /** Below this height (dp) buttons use the smaller slot (1x1 / short rows). */
         private const val COMPACT_MAX_HEIGHT_DP = 96
 
         private const val TAG = "QuickButtonsWidget"
+
+        /**
+         * Builds a 1×1 preview [RemoteViews] for a single event type, used in
+         * [AppWidgetManager.EXTRA_APPWIDGET_PREVIEW] when pinning multiple 1×1
+         * tiles so the launcher's confirmation dialog shows which tile is next.
+         */
+        fun buildSingleTilePreview(
+            context: Context,
+            name: String,
+            color: Int,
+            isSession: Boolean,
+        ): RemoteViews {
+            val palette = WidgetStyle.palette(context)
+            val views = RemoteViews(context.packageName, R.layout.quick_buttons_widget)
+            views.removeAllViews(R.id.qb_root)
+            val slot = RemoteViews(context.packageName, R.layout.quick_button_slot_compact)
+            slot.setTextViewText(R.id.qb_label, name)
+            slot.setDayNight(context, R.id.qb_circle, "setColorFilter", palette.card)
+            slot.setInt(R.id.qb_circle, "setImageAlpha", WidgetStyle.opacityAlpha(context))
+            slot.setImageViewResource(R.id.qb_dot, WidgetStyle.dotRes(isSession, big = true))
+            slot.setInt(R.id.qb_dot, "setColorFilter", color)
+            views.addView(R.id.qb_root, slot)
+            return views
+        }
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -218,9 +242,9 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
         val opts = appWidgetManager.getAppWidgetOptions(appWidgetId)
         val height = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
             .takeIf { it > 0 } ?: opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-        height in 1 until COMPACT_MAX_HEIGHT_DP
+        height <= 0 || height < COMPACT_MAX_HEIGHT_DP
     } catch (_: Exception) {
-        false
+        true
     }
 
     private fun buttonCount(appWidgetManager: AppWidgetManager, appWidgetId: Int): Int = try {

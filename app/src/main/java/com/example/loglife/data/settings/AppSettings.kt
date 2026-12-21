@@ -33,12 +33,19 @@ data class AppSettings(
     val reminderEnabled: Boolean = false,
     val reminderHours: Int = DEFAULT_REMINDER_HOURS,
     val widget: WidgetSettings = WidgetSettings(),
+    val moneyAutoLog: MoneyAutoLogSettings = MoneyAutoLogSettings(),
 ) {
     companion object {
         const val DEFAULT_REMINDER_HOURS = 4
         val REMINDER_HOURS = 1..12
     }
 }
+
+data class MoneyAutoLogSettings(
+    val enabled: Boolean = false,
+    val logIncoming: Boolean = true,
+    val logOutgoing: Boolean = true,
+)
 
 data class WidgetSettings(
     val tapMode: WidgetTapMode = WidgetTapMode.LOG,
@@ -89,9 +96,13 @@ class AppSettingsRepository internal constructor(context: Context) {
 
     fun updateWidget(change: (WidgetSettings) -> WidgetSettings) = update { it.copy(widget = change(it.widget)) }
 
+    fun updateMoneyAutoLog(change: (MoneyAutoLogSettings) -> MoneyAutoLogSettings) =
+        update { it.copy(moneyAutoLog = change(it.moneyAutoLog)) }
+
     private fun read(): AppSettings {
         val d = AppSettings()
         val w = d.widget
+        val m = d.moneyAutoLog
         return AppSettings(
             theme = enumOf(prefs.getString(K_THEME, null), d.theme),
             clock24h = prefs.getBoolean(K_CLOCK_24H, d.clock24h),
@@ -111,7 +122,12 @@ class AppSettingsRepository internal constructor(context: Context) {
                 buttonsRunningFirst = prefs.getBoolean(K_W_BUTTONS_RUNNING, w.buttonsRunningFirst),
                 todayShowTotal = prefs.getBoolean(K_W_TODAY_TOTAL, w.todayShowTotal),
                 todayRows = prefs.getInt(K_W_TODAY_ROWS, w.todayRows).coerceIn(WidgetSettings.TODAY_ROWS),
-            )
+            ),
+            moneyAutoLog = MoneyAutoLogSettings(
+                enabled = prefs.getBoolean(K_M_ENABLED, m.enabled),
+                logIncoming = prefs.getBoolean(K_M_INCOMING, m.logIncoming),
+                logOutgoing = prefs.getBoolean(K_M_OUTGOING, m.logOutgoing),
+            ),
         )
     }
 
@@ -132,6 +148,9 @@ class AppSettingsRepository internal constructor(context: Context) {
             .putBoolean(K_W_BUTTONS_RUNNING, s.widget.buttonsRunningFirst)
             .putBoolean(K_W_TODAY_TOTAL, s.widget.todayShowTotal)
             .putInt(K_W_TODAY_ROWS, s.widget.todayRows)
+            .putBoolean(K_M_ENABLED, s.moneyAutoLog.enabled)
+            .putBoolean(K_M_INCOMING, s.moneyAutoLog.logIncoming)
+            .putBoolean(K_M_OUTGOING, s.moneyAutoLog.logOutgoing)
             .apply()
     }
 
@@ -155,6 +174,9 @@ class AppSettingsRepository internal constructor(context: Context) {
         private const val K_W_BUTTONS_RUNNING = "widget_buttons_running_first"
         private const val K_W_TODAY_TOTAL = "widget_today_total"
         private const val K_W_TODAY_ROWS = "widget_today_rows"
+        private const val K_M_ENABLED = "money_auto_log_enabled"
+        private const val K_M_INCOMING = "money_auto_log_incoming"
+        private const val K_M_OUTGOING = "money_auto_log_outgoing"
 
         @Volatile
         private var instance: AppSettingsRepository? = null

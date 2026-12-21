@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
@@ -69,6 +70,7 @@ import com.example.loglife.ui.theme.HomeInkSecondary
 import com.example.loglife.ui.theme.LoglifeTheme
 import com.example.loglife.ui.theme.sheetMono
 import com.example.loglife.ui.theme.sheetText
+import com.example.loglife.notifications.MoneyNotificationListenerService
 import com.example.loglife.ui.widgets.WidgetPlacement
 import com.example.loglife.util.formatClock
 import java.text.NumberFormat
@@ -77,6 +79,7 @@ import java.text.NumberFormat
 fun SettingsScreen(
     onOpenEvents: () -> Unit,
     onOpenWidgets: () -> Unit,
+    onOpenMoneyAutoLog: () -> Unit,
     onOpenDeleteData: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -87,10 +90,12 @@ fun SettingsScreen(
     val pendingRestore by viewModel.pendingRestore.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
-    // Widgets can be added or removed on the home screen while we're away.
+    // Widgets and notification access can change while we're away.
     var placedWidgets by remember { mutableIntStateOf(0) }
+    var moneyNotificationAccess by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         placedWidgets = WidgetPlacement.placedCount(context)
+        moneyNotificationAccess = MoneyNotificationListenerService.hasAccess(context)
         onPauseOrDispose { }
     }
 
@@ -136,11 +141,13 @@ fun SettingsScreen(
             settings = settings,
             counts = counts,
             placedWidgets = placedWidgets,
+            moneyNotificationAccess = moneyNotificationAccess,
             versionName = remember { versionName(context) },
             onUpdate = viewModel::update,
             onEnableNotifications = ::enableNotifications,
             onOpenEvents = onOpenEvents,
             onOpenWidgets = onOpenWidgets,
+            onOpenMoneyAutoLog = onOpenMoneyAutoLog,
             onExportCsv = { exportCsv.launch(viewModel.suggestedFileName(BackupRepository.Format.CSV)) },
             onExportJson = { exportJson.launch(viewModel.suggestedFileName(BackupRepository.Format.JSON)) },
             onRestore = { restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
@@ -176,11 +183,13 @@ fun SettingsContent(
     settings: AppSettings,
     counts: DataCounts,
     placedWidgets: Int,
+    moneyNotificationAccess: Boolean,
     versionName: String,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onEnableNotifications: ((AppSettings) -> AppSettings) -> Unit,
     onOpenEvents: () -> Unit,
     onOpenWidgets: () -> Unit,
+    onOpenMoneyAutoLog: () -> Unit,
     onExportCsv: () -> Unit,
     onExportJson: () -> Unit,
     onRestore: () -> Unit,
@@ -255,6 +264,18 @@ fun SettingsContent(
                 value = "$placedWidgets placed",
                 icon = Icons.Outlined.Widgets,
                 onClick = onOpenWidgets
+            )
+            CardDivider()
+            NavRow(
+                title = "Auto-log money",
+                subtitle = "From bank apps & SMS notifications",
+                value = when {
+                    !settings.moneyAutoLog.enabled -> "Off"
+                    !moneyNotificationAccess -> "Needs access"
+                    else -> "On"
+                },
+                icon = Icons.Outlined.AccountBalanceWallet,
+                onClick = onOpenMoneyAutoLog
             )
         }
 
@@ -411,8 +432,9 @@ private fun SettingsContentPreview() {
             settings = AppSettings(reminderEnabled = true),
             counts = DataCounts(logs = 1842, events = 24, archived = 3, categories = 6, running = 2),
             placedWidgets = 4,
+            moneyNotificationAccess = false,
             versionName = "1.0",
-            onUpdate = {}, onEnableNotifications = {}, onOpenEvents = {}, onOpenWidgets = {},
+            onUpdate = {}, onEnableNotifications = {}, onOpenEvents = {}, onOpenWidgets = {}, onOpenMoneyAutoLog = {},
             onExportCsv = {}, onExportJson = {}, onRestore = {}, onDeleteAll = {}, onLicences = {},
         )
     }
