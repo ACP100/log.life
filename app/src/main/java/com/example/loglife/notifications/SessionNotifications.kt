@@ -27,6 +27,7 @@ object SessionNotifications {
 
     const val CHANNEL_RUNNING = "running_sessions"
     const val CHANNEL_REMINDERS = "session_reminders"
+    const val CHANNEL_PLANS = "planned_logs"
 
     internal const val TAG_SESSION = "session"
     internal const val TAG_REMINDER = "reminder"
@@ -49,6 +50,11 @@ object SessionNotifications {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_REMINDERS, "Long-running reminders", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "A nudge when a session has run for a long time"
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_PLANS, "Planned logs", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Alerts when a planned activity is due"
             }
         )
     }

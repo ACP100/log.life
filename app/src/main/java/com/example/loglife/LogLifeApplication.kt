@@ -37,12 +37,17 @@ class LogLifeApplication : Application() {
         // Sync persisted settings (such as ClockFormat.is24Hour) on cold-start background paths.
         AppSettingsRepository.get(this)
         SessionNotifications.createChannels(this)
-        // Upgrade legacy ASCII icon names on existing events to default emojis.
+        // Upgrade legacy ASCII icon names on existing events to default emojis,
+        // and ensure all pending plan alarms are scheduled.
         appScope.launch {
             try {
                 if (com.example.loglife.util.DefaultEventTypes.backfillMissingEmojis(eventTypeRepository)) {
                     WidgetSync.refreshAll(this@LogLifeApplication)
                 }
+            } catch (_: Exception) {
+            }
+            try {
+                com.example.loglife.notifications.PlanReminders.rescheduleAllPending(this@LogLifeApplication)
             } catch (_: Exception) {
             }
         }

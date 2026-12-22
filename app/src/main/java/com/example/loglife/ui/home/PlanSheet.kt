@@ -1,5 +1,10 @@
 package com.example.loglife.ui.home
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,12 +36,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.loglife.data.model.EventType
 import com.example.loglife.data.model.EventMode
 import com.example.loglife.ui.components.EventMarker
@@ -69,7 +76,7 @@ private enum class StartChip(val label: String) { IN_1H("In 1h"), IN_3H("In 3h")
 
 /** Reminder offset segments. [minutes] = null means no reminder. */
 private enum class RemindChoice(val label: String, val minutes: Int?) {
-    OFF("Off", null), ON_TIME("On time", 0), PLUS_10("+10m", 10), PLUS_30("+30m", 30)
+    MINUS_10("-10m", -10), ON_TIME("On time", 0), PLUS_10("+10m", 10), PLUS_30("+30m", 30), OFF("Off", null)
 }
 
 private enum class PlanField { DATE, TIME }
@@ -86,6 +93,7 @@ internal fun PlanSheet(
     onDismiss: () -> Unit,
     onSave: (eventId: Long, plannedAt: Long, remindOffsetMin: Int?, repeatDays: List<Int>) -> Unit
 ) {
+    val context = LocalContext.current
     val zone = remember { ZoneId.systemDefault() }
     val opened = remember { LocalDateTime.now(zone).withSecond(0).withNano(0) }
     val today = opened.toLocalDate()
@@ -102,9 +110,18 @@ internal fun PlanSheet(
     var start by remember { mutableStateOf(opened.plusHours(1)) }
     var field by remember { mutableStateOf(PlanField.TIME) }
     var picking by remember { mutableStateOf<PlanField?>(null) }
-    var remind by remember { mutableStateOf(RemindChoice.PLUS_10) }
+    var remind by remember { mutableStateOf(RemindChoice.ON_TIME) }
     var repeatOpen by remember { mutableStateOf(false) }
     var repeatDays by remember { mutableStateOf(emptySet<Int>()) }
+
+    var pendingSave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        val action = pendingSave
+        pendingSave = null
+        action?.invoke()
+    }
 
     val event = events.firstOrNull { it.id == eventId }
     val startMillis = start.atZone(zone).toInstant().toEpochMilli()
@@ -188,7 +205,7 @@ internal fun PlanSheet(
             }
 
             Spacer(Modifier.height(20.dp))
-            SectionLabel("If I haven't started")
+            SectionLabel("Notification")
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier
@@ -211,16 +228,22 @@ internal fun PlanSheet(
                     ) {
                         Text(
                             option.label,
-                            style = sheetText(13.sp, FontWeight.SemiBold, if (selected) HomeInk else HomeInkSecondary)
+                            style = sheetText(12.sp, FontWeight.SemiBold, if (selected) HomeInk else HomeInkSecondary)
                         )
                     }
                 }
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                remind.minutes?.let { m ->
-                    "You'll get a notification at ${start.plusMinutes(m.toLong()).format(ClockFormat.formatter)} if $nameForCopy hasn't been started."
-                } ?: "No reminder. The plan still shows in Planned.",
+                when (val m = remind.minutes) {
+                    null -> "No notification. The plan still shows in Planned."
+                    0 -> "You'll get a notification at ${start.format(ClockFormat.formatter)} for $nameForCopy."
+                    else -> {
+                        val at = start.plusMinutes(m.toLong()).format(ClockFormat.formatter)
+                        if (m < 0) "You'll get a notification ${-m}m before ($at) for $nameForCopy."
+                        else "You'll get a notification at $at if $nameForCopy hasn't been started."
+                    }
+                },
                 style = sheetText(12.sp, color = HomeInkSecondary)
             )
 
@@ -254,7 +277,16 @@ internal fun PlanSheet(
                 height = 60.dp,
                 onClick = {
                     val id = eventId ?: return@AccentButton
-                    onSave(id, startMillis, remind.minutes, repeatDays.sorted())
+                    val save = { onSave(id, startMillis, remind.minutes, repeatDays.sorted()) }
+                    val needsPermission = remind.minutes != null &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    if (needsPermission) {
+                        pendingSave = save
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        save()
+                    }
                 }
             )
         }

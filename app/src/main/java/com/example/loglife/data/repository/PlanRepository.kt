@@ -95,6 +95,9 @@ class PlanRepository @Inject constructor(
 
     suspend fun getPlan(planId: Long): Plan? = planDao.getById(planId)
 
+    suspend fun getAllPendingPlans(): List<Plan> =
+        planDao.getAll().filter { it.status == PlanStatus.PENDING && it.startedLogId == null }
+
     /** Removes a plan and its reminder. */
     suspend fun deletePlan(planId: Long) {
         PlanReminders.cancel(context, planId)

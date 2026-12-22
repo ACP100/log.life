@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -42,6 +43,16 @@
         <receiver
             android:name=".notifications.PlanActionReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".notifications.PlanAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.loglife.action.PLAN_DUE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".notifications.SessionActionReceiver"
