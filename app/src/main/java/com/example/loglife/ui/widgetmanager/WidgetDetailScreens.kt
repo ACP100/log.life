@@ -65,6 +65,7 @@ fun WidgetDetailScreen(
         WidgetKind.DECK -> DeckSettings(state, placed, onBack, onOpenFavourites, viewModel::updateSettings)
         WidgetKind.BUTTONS -> ButtonsSettings(state, placed, onBack, onOpenFavourites, viewModel::updateSettings)
         WidgetKind.TODAY -> TodaySettings(state, onBack, viewModel::updateSettings)
+        WidgetKind.SPENDING -> SpendingSettings(state, placed, onBack)
     }
 }
 
@@ -233,6 +234,37 @@ private fun TodaySettings(
             "A short widget shows fewer rows than this if they don’t fit.",
             style = sheetText(13.sp, color = HomeInkSecondary),
             modifier = Modifier.padding(start = 4.dp, top = 12.dp)
+        )
+    }
+}
+
+@Composable
+private fun SpendingSettings(
+    state: WidgetsState,
+    placed: List<PlacedWidget>,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    SettingsPage(title = "Spending widget", backLabel = "Widgets", onBack = onBack) {
+        SpendingPreview(state.settings)
+        Spacer(Modifier.height(16.dp))
+        SectionLabel("Placed · ${placed.size}")
+        SettingsCard {
+            placed.forEachIndexed { i, w ->
+                if (i > 0) CardDivider()
+                CardRow(title = "Monthly spending") { Text(w.size, style = sheetMono(15.sp, color = HomeInkSecondary)) }
+            }
+            if (placed.isNotEmpty()) CardDivider()
+            AddRow(
+                label = "Add Spending widget to your home screen",
+                enabled = true,
+                onClick = { WidgetPlacement.requestPin(context, WidgetKind.SPENDING) },
+            )
+        }
+        Text(
+            "Shows how much you’ve spent this month, plus your Money In and Net totals. Tap + on the widget to log a transaction right away.",
+            style = sheetText(13.sp, color = HomeInkSecondary),
+            modifier = Modifier.padding(start = 4.dp, top = 12.dp),
         )
     }
 }

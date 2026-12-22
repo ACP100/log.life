@@ -6,7 +6,7 @@ import com.example.loglife.data.model.EventMode
 import com.example.loglife.data.model.EventType
 import com.example.loglife.data.model.Note
 import com.example.loglife.notifications.MoneyDirection
-import com.example.loglife.notifications.MoneyNotificationListenerService
+import com.example.loglife.notifications.MoneyLogHelper
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import java.time.LocalDate
@@ -15,17 +15,17 @@ class MonthMoneySummaryTest {
 
     private val moneyIn = EventType(
         id = 1,
-        name = MoneyNotificationListenerService.EVENT_MONEY_IN,
+        name = MoneyLogHelper.EVENT_MONEY_IN,
         icon = "arrow_downward",
         eventMode = EventMode.INSTANT,
-        category = MoneyNotificationListenerService.CATEGORY_FINANCE,
+        category = MoneyLogHelper.CATEGORY_FINANCE,
     )
     private val moneyOut = EventType(
         id = 2,
-        name = MoneyNotificationListenerService.EVENT_MONEY_OUT,
+        name = MoneyLogHelper.EVENT_MONEY_OUT,
         icon = "arrow_upward",
         eventMode = EventMode.INSTANT,
-        category = MoneyNotificationListenerService.CATEGORY_FINANCE,
+        category = MoneyLogHelper.CATEGORY_FINANCE,
     )
     private val coffee = EventType(
         id = 3,

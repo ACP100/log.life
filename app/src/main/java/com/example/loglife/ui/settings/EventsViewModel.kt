@@ -61,18 +61,24 @@ class EventsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EventsState())
 
     /** Returns false when another event already has [name]. */
-    suspend fun save(typeId: Long, name: String, category: String?, colorHex: String?): Boolean =
+    suspend fun save(typeId: Long, name: String, category: String?, colorHex: String?, emoji: String? = null): Boolean =
         withContext(Dispatchers.IO) {
             val type = typeRepository.getEventTypeById(typeId) ?: return@withContext false
             val clean = name.trim()
             if (clean.isEmpty()) return@withContext false
             val clash = typeRepository.getEventTypeByName(clean)
             if (clash != null && clash.id != typeId) return@withContext false
+            val newIcon = when {
+                emoji == null -> ""
+                emoji.trim().isNotEmpty() -> emoji.trim()
+                else -> ""
+            }
             typeRepository.updateEventType(
                 type.copy(
                     name = clean,
                     category = category?.trim()?.takeIf(String::isNotEmpty),
                     color = colorHex ?: type.color,
+                    icon = newIcon,
                     updatedAt = System.currentTimeMillis()
                 )
             )

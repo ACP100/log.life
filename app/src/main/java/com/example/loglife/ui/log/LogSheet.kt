@@ -251,8 +251,8 @@ fun LogSheet(onDismiss: () -> Unit, viewModel: LogSheetViewModel = hiltViewModel
             folders = state.folders.map { it.name },
             folderColor = { name -> state.folders.firstOrNull { it.name == name }?.color() },
             onDismiss = { newEvent = null },
-            onCreate = { name, isSession, colorHex, folderName, pinned ->
-                val id = viewModel.createEvent(name, isSession, colorHex, folderName, pinned)
+            onCreate = { name, isSession, colorHex, folderName, pinned, emoji ->
+                val id = viewModel.createEvent(name, isSession, colorHex, folderName, pinned, emoji)
                 if (id != null) {
                     newEvent = null
                     viewModel.setQuery("")

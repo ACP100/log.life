@@ -80,6 +80,8 @@ import com.example.loglife.ui.theme.SheetDivider
 import com.example.loglife.ui.theme.SheetMuted
 import com.example.loglife.ui.theme.eventColor
 import com.example.loglife.ui.theme.sheetText
+import com.example.loglife.util.QuickEventEmojis
+import com.example.loglife.util.customEmojiOrNull
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -119,9 +121,9 @@ fun EventsScreen(onBack: () -> Unit, viewModel: EventsViewModel = hiltViewModel(
                 viewModel.archive(editing.type.id)
                 editingId = null
             },
-            onSave = { name, category, color ->
+            onSave = { name, category, color, emoji ->
                 scope.launch {
-                    if (viewModel.save(editing.type.id, name, category, color)) editingId = null
+                    if (viewModel.save(editing.type.id, name, category, color, emoji)) editingId = null
                 }
             },
             checkName = { name ->
@@ -267,7 +269,12 @@ private fun EventRowItem(row: EventRow, onClick: () -> Unit) {
             .padding(start = 46.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        EventMarker(eventColor(type.color, type.category), isSession)
+        val emoji = type.icon.customEmojiOrNull()
+        if (emoji != null) {
+            Text(emoji, fontSize = 18.sp)
+        } else {
+            EventMarker(eventColor(type.color, type.category), isSession)
+        }
         Spacer(Modifier.width(14.dp))
         Text(type.name, style = sheetText(16.sp, FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1)
         Text(if (isSession) "Session" else "Moment", style = sheetText(14.sp, color = HomeInkSecondary))
@@ -318,7 +325,7 @@ private fun EditEventSheet(
     categories: List<String>,
     onDismiss: () -> Unit,
     onArchive: () -> Unit,
-    onSave: (name: String, category: String?, colorHex: String?) -> Unit,
+    onSave: (name: String, category: String?, colorHex: String?, emoji: String?) -> Unit,
     checkName: (String) -> Boolean,
 ) {
     val type = row.type
@@ -326,6 +333,7 @@ private fun EditEventSheet(
     var name by remember(type.id) { mutableStateOf(type.name) }
     var category by remember(type.id) { mutableStateOf(type.category) }
     var colorHex by remember(type.id) { mutableStateOf(type.color) }
+    var emoji by remember(type.id) { mutableStateOf(type.icon.customEmojiOrNull() ?: "") }
     val nameOk = name.isNotBlank() && checkName(name)
     val options = (categories + listOfNotNull(type.category)).distinct()
 
@@ -345,7 +353,12 @@ private fun EditEventSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Edit event", style = sheetText(26.sp, FontWeight.Bold, letterSpacing = (-0.3).sp), modifier = Modifier.weight(1f))
-                EventMarker(eventColor(colorHex, category), isSession, 11.dp)
+                val previewEmoji = emoji.customEmojiOrNull()
+                if (previewEmoji != null) {
+                    Text(previewEmoji, fontSize = 18.sp)
+                } else {
+                    EventMarker(eventColor(colorHex, category), isSession, 11.dp)
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "${if (isSession) "Session" else "Moment"} · ${row.logCount} ${if (row.logCount == 1) "log" else "logs"}",
@@ -413,9 +426,69 @@ private fun EditEventSheet(
                         }
                     }
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tile emoji (optional)", style = sheetText(14.sp, FontWeight.SemiBold, HomeInkSecondary), modifier = Modifier.weight(1f))
+                    if (emoji.isNotEmpty()) {
+                        Text(
+                            "Use colour dot",
+                            style = sheetText(13.sp, FontWeight.SemiBold, HomeAccent),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { emoji = "" }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(HomeSurface)
+                            .border(1.dp, SheetBorder, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (emoji.isEmpty()) {
+                            Text("Type any emoji, or pick below", style = sheetText(14.sp, color = HomeInkSecondary))
+                        }
+                        BasicTextField(
+                            value = emoji,
+                            onValueChange = { input -> emoji = input.trim().take(6) },
+                            singleLine = true,
+                            textStyle = sheetText(20.sp),
+                            cursorBrush = SolidColor(HomeInk),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    QuickEventEmojis.forEach { candidate ->
+                        val selected = emoji == candidate
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) HomeInk else HomeSurface)
+                                .border(1.dp, if (selected) HomeInk else SheetBorder, RoundedCornerShape(12.dp))
+                                .clickable { emoji = if (selected) "" else candidate },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(candidate, fontSize = 19.sp)
+                        }
+                    }
+                }
                 Text(
-                    "Past logs keep their history; only the colour and name change.",
-                    style = sheetText(13.sp, color = HomeInkSecondary)
+                    "Replaces the coloured circle on Quick button tiles.",
+                    style = sheetText(13.sp, color = HomeInkSecondary),
                 )
             }
 
@@ -440,7 +513,7 @@ private fun EditEventSheet(
                         .height(56.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(if (nameOk) HomeInk else SheetMuted)
-                        .clickable(enabled = nameOk) { onSave(name, category, colorHex) },
+                        .clickable(enabled = nameOk) { onSave(name, category, colorHex, emoji.customEmojiOrNull()) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("Save", style = sheetText(17.sp, FontWeight.Bold, if (nameOk) HomeBackground else HomeInkSecondary))

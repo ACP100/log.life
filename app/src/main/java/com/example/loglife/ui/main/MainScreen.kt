@@ -32,6 +32,7 @@ import com.example.loglife.navigation.HomeDestination
 import com.example.loglife.navigation.MoneyAutoLogDestination
 import com.example.loglife.navigation.NavigationViewModel
 import com.example.loglife.navigation.SettingsDestination
+import com.example.loglife.navigation.SpendingWidgetDestination
 import com.example.loglife.navigation.TodayWidgetDestination
 import com.example.loglife.navigation.WidgetFavouritesDestination
 import com.example.loglife.navigation.WidgetManagerDestination
@@ -146,14 +147,16 @@ fun MainScreen(
                                 WidgetKind.DECK -> DeckWidgetDestination
                                 WidgetKind.BUTTONS -> ButtonsWidgetDestination
                                 WidgetKind.TODAY -> TodayWidgetDestination
+                                WidgetKind.SPENDING -> SpendingWidgetDestination
                             }
                         )
                     }
                 )
-                is DeckWidgetDestination, is ButtonsWidgetDestination, is TodayWidgetDestination -> WidgetDetailScreen(
+                is DeckWidgetDestination, is ButtonsWidgetDestination, is TodayWidgetDestination, is SpendingWidgetDestination -> WidgetDetailScreen(
                     kind = when (destination) {
                         is DeckWidgetDestination -> WidgetKind.DECK
                         is ButtonsWidgetDestination -> WidgetKind.BUTTONS
+                        is SpendingWidgetDestination -> WidgetKind.SPENDING
                         else -> WidgetKind.TODAY
                     },
                     onBack = { navViewModel.navigateBack() },

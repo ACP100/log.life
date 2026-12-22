@@ -74,4 +74,13 @@ class QuickButtonsPickTest {
         assertThat(plan.hostPicked).containsExactly(1L, 2L, 3L).inOrder()
         assertThat(plan.toPin).isEmpty()
     }
+
+    @Test
+    fun `custom emoji replaces dot on tile while ASCII icon names stay null`() {
+        val emojiEvent = EventType(id = 10, name = "Coffee", icon = "☕", eventMode = EventMode.INSTANT)
+        val asciiEvent = EventType(id = 11, name = "Work", icon = "work", eventMode = EventMode.DURATION)
+        val buttons = WidgetData.buildButtons(emptyList(), listOf(emojiEvent, asciiEvent), count = 4)
+        assertThat(buttons[0].emoji).isEqualTo("☕")
+        assertThat(buttons[1].emoji).isNull()
+    }
 }

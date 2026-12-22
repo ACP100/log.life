@@ -65,7 +65,6 @@ import com.example.loglife.data.settings.AppSettings
 import com.example.loglife.data.settings.ConcurrentPolicy
 import com.example.loglife.data.settings.ThemeMode
 import com.example.loglife.data.settings.WeekStart
-import com.example.loglife.notifications.MoneyNotificationListenerService
 import com.example.loglife.ui.components.CardDivider
 import com.example.loglife.ui.components.CardRow
 import com.example.loglife.ui.components.IconTile
@@ -108,12 +107,10 @@ fun SettingsScreen(
     val pendingRestore by viewModel.pendingRestore.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
-    // Widgets and notification access can change while we're away.
+    // Widgets can be added or removed on the home screen while we're away.
     var placedWidgets by remember { mutableIntStateOf(0) }
-    var moneyNotificationAccess by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         placedWidgets = WidgetPlacement.placedCount(context)
-        moneyNotificationAccess = MoneyNotificationListenerService.hasAccess(context)
         onPauseOrDispose { }
     }
 
@@ -159,7 +156,6 @@ fun SettingsScreen(
             settings = settings,
             counts = counts,
             placedWidgets = placedWidgets,
-            moneyNotificationAccess = moneyNotificationAccess,
             versionName = remember { versionName(context) },
             onUpdate = viewModel::update,
             onEnableNotifications = ::enableNotifications,
@@ -201,7 +197,6 @@ fun SettingsContent(
     settings: AppSettings,
     counts: DataCounts,
     placedWidgets: Int,
-    moneyNotificationAccess: Boolean,
     versionName: String,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onEnableNotifications: ((AppSettings) -> AppSettings) -> Unit,
@@ -232,7 +227,7 @@ fun SettingsContent(
         SettingsCard {
             NavRow(
                 title = "Events & categories",
-                subtitle = "Rename, recolour, archive, restore",
+                subtitle = "Rename, recolour, emoji, archive",
                 value = "${counts.events} · ${counts.categories}",
                 icon = Icons.Outlined.Category,
                 iconTint = eventsTint,
@@ -241,7 +236,7 @@ fun SettingsContent(
             CardDivider()
             NavRow(
                 title = "Widgets",
-                subtitle = "1×1 tiles, deck, taps & look",
+                subtitle = "1×1 tiles, spending, deck & look",
                 value = "$placedWidgets placed",
                 icon = Icons.Outlined.Widgets,
                 iconTint = widgetsTint,
@@ -249,15 +244,15 @@ fun SettingsContent(
             )
             CardDivider()
             NavRow(
-                title = "Auto-log money",
-                subtitle = "From bank apps & SMS notifications",
+                title = "Money logging",
+                subtitle = "Tiles, Quick Settings, Share SMS",
                 icon = Icons.Outlined.AccountBalanceWallet,
                 iconTint = moneyTint,
                 badge = {
-                    val (label, dotColor) = when {
-                        !settings.moneyAutoLog.enabled -> "Off" to null
-                        !moneyNotificationAccess -> "Needs access" to widgetsTint
-                        else -> "On" to moneyTint
+                    val (label, dotColor) = if (settings.moneyAutoLog.enabled) {
+                        "Home strip" to moneyTint
+                    } else {
+                        "Ready" to null
                     }
                     StatusPill(label = label, dotColor = dotColor)
                 },
@@ -540,7 +535,6 @@ private fun SettingsContentPreview() {
             settings = AppSettings(reminderEnabled = true),
             counts = DataCounts(logs = 1842, events = 24, archived = 3, categories = 6, running = 2),
             placedWidgets = 4,
-            moneyNotificationAccess = false,
             versionName = "1.0",
             onUpdate = {}, onEnableNotifications = {}, onOpenEvents = {}, onOpenWidgets = {}, onOpenMoneyAutoLog = {},
             onExportCsv = {}, onExportJson = {}, onRestore = {}, onDeleteAll = {}, onLicences = {},

@@ -184,7 +184,11 @@ internal fun ButtonsPreview(buttons: List<WidgetData.Tile>, settings: WidgetSett
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            EventMarker(Color(b.color), b.isSession, 16.dp)
+                            if (b.emoji != null) {
+                                Text(b.emoji, fontSize = 20.sp)
+                            } else {
+                                EventMarker(Color(b.color), b.isSession, 16.dp)
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 if (running) formatElapsedLong(now - b.runningSince!!) else b.name,
@@ -324,6 +328,25 @@ internal fun WidgetThumbnail(kind: WidgetKind, size: Dp = 56.dp) {
                         drawRoundRect(ink.copy(alpha = 0.18f), topLeft = Offset(w * 0.1f, h * y), size = Size(w * 0.8f, h * 0.08f), cornerRadius = CornerRadius(3f))
                     }
                 }
+                WidgetKind.SPENDING -> {
+                    drawRoundRect(Color(0xFFC25050), topLeft = Offset(w * 0.1f, h * 0.18f), size = Size(w * 0.38f, h * 0.12f), cornerRadius = CornerRadius(3f))
+                    drawRoundRect(ink, topLeft = Offset(w * 0.1f, h * 0.42f), size = Size(w * 0.74f, h * 0.22f), cornerRadius = CornerRadius(4f))
+                    drawRoundRect(Color(0xFF2E9E6B), topLeft = Offset(w * 0.1f, h * 0.74f), size = Size(w * 0.55f, h * 0.1f), cornerRadius = CornerRadius(3f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SpendingPreview(settings: WidgetSettings) {
+    val colors = widgetColors(settings)
+    Wallpaper(description = "Preview of the Spending widget") {
+        WidgetCard(colors) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("THIS MONTH SPENT", style = sheetMono(11.sp, FontWeight.Bold, colors.muted))
+                Text("NPR 18,320", style = sheetMono(24.sp, FontWeight.Bold, colors.ink))
+                Text("In +NPR 42,500 · Net +NPR 24,180", style = sheetMono(12.sp, color = colors.muted))
             }
         }
     }

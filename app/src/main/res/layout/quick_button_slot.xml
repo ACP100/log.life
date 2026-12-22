@@ -33,6 +33,16 @@
                 android:importantForAccessibility="no"
                 android:src="@drawable/wl_dot_ring_big" />
 
+            <TextView
+                android:id="@+id/qb_emoji"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textSize="22sp"
+                android:visibility="gone" />
+
             <Chronometer
                 android:id="@+id/qb_timer"
                 android:layout_width="wrap_content"

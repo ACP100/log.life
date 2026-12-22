@@ -3,7 +3,7 @@ package com.example.loglife.ui.home
 import com.example.loglife.data.dao.EventInstanceWithType
 import com.example.loglife.data.model.Note
 import com.example.loglife.notifications.MoneyDirection
-import com.example.loglife.notifications.MoneyNotificationListenerService
+import com.example.loglife.notifications.MoneyLogHelper
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.time.LocalDate
@@ -145,9 +145,9 @@ fun buildMonthMoneySummary(
         .sortedByDescending { it.eventInstance.startTime }
         .forEach { row ->
             val direction = when {
-                row.eventType.name.equals(MoneyNotificationListenerService.EVENT_MONEY_IN, ignoreCase = true) ->
+                row.eventType.name.equals(MoneyLogHelper.EVENT_MONEY_IN, ignoreCase = true) ->
                     MoneyDirection.INCOMING
-                row.eventType.name.equals(MoneyNotificationListenerService.EVENT_MONEY_OUT, ignoreCase = true) ->
+                row.eventType.name.equals(MoneyLogHelper.EVENT_MONEY_OUT, ignoreCase = true) ->
                     MoneyDirection.OUTGOING
                 else -> return@forEach
             }

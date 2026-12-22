@@ -170,7 +170,8 @@ class LogSheetViewModel @Inject constructor(
         isSession: Boolean,
         colorHex: String,
         folder: String?,
-        pinned: Boolean
+        pinned: Boolean,
+        emoji: String? = null,
     ): Long? = withContext(Dispatchers.IO) {
         val clean = name.trim()
         if (clean.isEmpty() || typeRepository.getEventTypeByName(clean) != null) return@withContext null
@@ -178,7 +179,7 @@ class LogSheetViewModel @Inject constructor(
         typeRepository.insertEventType(
             EventType(
                 name = clean,
-                icon = "event",
+                icon = emoji?.trim()?.takeIf { it.isNotEmpty() } ?: "event",
                 eventMode = if (isSession) EventMode.DURATION else EventMode.INSTANT,
                 category = folder?.trim()?.takeIf { it.isNotEmpty() },
                 color = colorHex,

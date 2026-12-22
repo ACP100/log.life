@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.util.Log
 import com.example.loglife.LogLifeApplication
 import com.example.loglife.data.model.EventMode
+import com.example.loglife.util.customEmojiOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -119,6 +120,7 @@ object QuickButtonsPinner {
                 name = type.name,
                 color = WidgetData.colorOf(type),
                 isSession = type.eventMode == EventMode.DURATION,
+                emoji = type.icon.customEmojiOrNull(),
             )
             Bundle().apply { putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, preview) }
         } catch (_: Exception) {

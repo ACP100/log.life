@@ -15,7 +15,7 @@ import com.example.loglife.data.repository.PlanRepository
 import com.example.loglife.data.settings.AppSettings
 import com.example.loglife.data.settings.AppSettingsRepository
 import com.example.loglife.notifications.MoneyDirection
-import com.example.loglife.notifications.MoneyNotificationListenerService
+import com.example.loglife.notifications.MoneyLogHelper
 import com.example.loglife.notifications.PlanReminders
 import com.example.loglife.ui.home.LogContext
 import com.example.loglife.ui.home.MonthMoneySummary
@@ -290,9 +290,9 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             val name = if (direction == MoneyDirection.INCOMING) {
-                MoneyNotificationListenerService.EVENT_MONEY_IN
+                MoneyLogHelper.EVENT_MONEY_IN
             } else {
-                MoneyNotificationListenerService.EVENT_MONEY_OUT
+                MoneyLogHelper.EVENT_MONEY_OUT
             }
             val existing = typeRepository.getEventTypeByName(name)
             val typeId = if (existing != null) {
@@ -306,7 +306,7 @@ class MainViewModel @Inject constructor(
                         name = name,
                         icon = if (direction == MoneyDirection.INCOMING) "arrow_downward" else "arrow_upward",
                         eventMode = EventMode.INSTANT,
-                        category = MoneyNotificationListenerService.CATEGORY_FINANCE,
+                        category = MoneyLogHelper.CATEGORY_FINANCE,
                         showInWidget = false,
                         color = if (direction == MoneyDirection.INCOMING) "#2E9E6B" else "#C25050",
                     )

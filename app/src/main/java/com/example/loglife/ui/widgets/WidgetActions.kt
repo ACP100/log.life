@@ -54,6 +54,15 @@ object WidgetActions {
      * undo window is open for this tile.
      */
     fun tapIntent(context: Context, provider: Class<*>, requestCode: Int, tile: WidgetData.Tile): PendingIntent {
+        val moneyDirection = com.example.loglife.notifications.MoneyLogHelper.directionForEventName(tile.name)
+        if (moneyDirection != null) {
+            return PendingIntent.getActivity(
+                context,
+                requestCode,
+                QuickMoneyPromptActivity.intent(context, moneyDirection),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
         val undo = PendingUndo.current(context)
         if (undo != null && undo.eventTypeId == tile.eventTypeId) return undoIntent(context, provider, requestCode)
         return when (AppSettingsRepository.get(context).current.widget.tapMode) {

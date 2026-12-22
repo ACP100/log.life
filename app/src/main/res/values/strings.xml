@@ -6,4 +6,6 @@
     <string name="quick_buttons_description">One-tap 1×1 button tiles for the events you pick. Select multiple to add a 1×1 tile for each, or resize wider.</string>
     <string name="today_stats_label">Today</string>
     <string name="today_stats_description">What\'s running and today\'s logs, with your total time.</string>
+    <string name="spending_widget_label">Spending</string>
+    <string name="spending_widget_description">Shows how much you\'ve spent this month, with a quick + button to log money.</string>
 </resources>

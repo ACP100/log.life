@@ -1,6 +1,11 @@
 package com.example.loglife.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,8 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -19,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,11 +38,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.loglife.LogLifeApplication
 import com.example.loglife.data.settings.MoneyAutoLogSettings
 import com.example.loglife.notifications.MoneyDirection
-import com.example.loglife.notifications.MoneyNotificationListenerService
+import com.example.loglife.notifications.MoneyLogHelper
 import com.example.loglife.notifications.MoneyNotificationParser
 import com.example.loglife.ui.components.CardDivider
 import com.example.loglife.ui.components.CardRow
@@ -43,18 +51,22 @@ import com.example.loglife.ui.components.SettingsCard
 import com.example.loglife.ui.components.SettingsPage
 import com.example.loglife.ui.components.TileButton
 import com.example.loglife.ui.components.ToggleRow
-import com.example.loglife.ui.theme.HomeAccent
 import com.example.loglife.ui.theme.HomeInk
 import com.example.loglife.ui.theme.HomeInkSecondary
 import com.example.loglife.ui.theme.HomeSurface
 import com.example.loglife.ui.theme.LoglifeTheme
 import com.example.loglife.ui.theme.sheetMono
 import com.example.loglife.ui.theme.sheetText
+import com.example.loglife.ui.widgets.QuickButtonsPinner
+import com.example.loglife.ui.widgets.QuickMoneyPromptActivity
+import com.example.loglife.ui.widgets.WidgetPlacement
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
- * Settings → Auto-log money: lets the user grant Notification Access and
- * automatically log incoming/outgoing transactions from banking apps,
- * digital wallets, and SMS/message notifications.
+ * Settings → Money logging: Play-Protect-safe ways to log Money In / Money Out
+ * (Home strip, 1×1 Money tiles, Quick Settings tile, Share SMS, and optional
+ * MacroDroid / Tasker broadcast intent).
  */
 @Composable
 fun MoneyAutoLogScreen(
@@ -63,18 +75,27 @@ fun MoneyAutoLogScreen(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    var hasAccess by remember { mutableStateOf(MoneyNotificationListenerService.hasAccess(context)) }
-
-    LifecycleResumeEffect(Unit) {
-        hasAccess = MoneyNotificationListenerService.hasAccess(context)
-        onPauseOrDispose { }
-    }
+    val scope = rememberCoroutineScope()
+    val canPin = remember { WidgetPlacement.canPin(context) }
 
     MoneyAutoLogContent(
         settings = settings.moneyAutoLog,
-        hasAccess = hasAccess,
+        canPin = canPin,
         onBack = onBack,
-        onOpenAccessSettings = { MoneyNotificationListenerService.openAccessSettings(context) },
+        onQuickLog = { dir -> context.startActivity(QuickMoneyPromptActivity.intent(context, dir)) },
+        onPinMoneyTiles = {
+            val app = context.applicationContext as? LogLifeApplication ?: return@MoneyAutoLogContent
+            scope.launch(Dispatchers.IO) {
+                val outId = MoneyLogHelper.ensureMoneyEventType(app, MoneyDirection.OUTGOING)
+                val inId = MoneyLogHelper.ensureMoneyEventType(app, MoneyDirection.INCOMING)
+                QuickButtonsPinner.pinNextWithPreview(app, listOf(outId, inId))
+            }
+        },
+        onCopyIntentAction = {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("log.life money intent", MoneyLogHelper.ACTION_LOG_MONEY_TEXT))
+            Toast.makeText(context, "Intent action copied", Toast.LENGTH_SHORT).show()
+        },
         onUpdate = { change -> viewModel.update { it.copy(moneyAutoLog = change(it.moneyAutoLog)) } },
     )
 }
@@ -82,9 +103,11 @@ fun MoneyAutoLogScreen(
 @Composable
 fun MoneyAutoLogContent(
     settings: MoneyAutoLogSettings,
-    hasAccess: Boolean,
+    canPin: Boolean,
     onBack: () -> Unit,
-    onOpenAccessSettings: () -> Unit,
+    onQuickLog: (MoneyDirection) -> Unit,
+    onPinMoneyTiles: () -> Unit,
+    onCopyIntentAction: () -> Unit,
     onUpdate: ((MoneyAutoLogSettings) -> MoneyAutoLogSettings) -> Unit,
 ) {
     var sampleText by rememberSaveable { mutableStateOf("") }
@@ -93,71 +116,89 @@ fun MoneyAutoLogContent(
     }
 
     SettingsPage(
-        title = "Auto-log money",
+        title = "Money logging",
         backLabel = "Settings",
         onBack = onBack,
-        subtitle = "Automatically log incoming and outgoing money from banking apps, wallets, and SMS notifications.",
+        subtitle = "Track Money In and Money Out using the Home strip, 1×1 tiles, Quick Settings, or Share SMS.",
     ) {
-        SectionLabel("Permission")
+        SectionLabel("Home & quick log")
         SettingsCard {
-            CardRow(
-                title = "Notification access",
-                subtitle = if (hasAccess) {
-                    "log.life can read banking & SMS notifications locally"
-                } else {
-                    "Required so log.life can detect transaction alerts"
-                },
-            ) {
-                Text(
-                    if (hasAccess) "Granted" else "Not granted",
-                    style = sheetMono(13.sp, color = if (hasAccess) HomeInk else HomeAccent),
-                )
-            }
-            if (!hasAccess) {
-                CardDivider()
-                Column(Modifier.padding(16.dp)) {
+            ToggleRow(
+                title = "Always show monthly strip on Home",
+                subtitle = "Shows this month’s Money In, Out, and Net even before the first log",
+                checked = settings.enabled,
+                onCheckedChange = { on -> onUpdate { it.copy(enabled = on) } },
+            )
+            CardDivider()
+            Column(Modifier.padding(16.dp)) {
+                Text("Log a transaction now", style = sheetText(15.sp, FontWeight.SemiBold))
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TileButton(
-                        label = "Open Notification Access",
-                        onClick = onOpenAccessSettings,
+                        label = "Money In",
+                        onClick = { onQuickLog(MoneyDirection.INCOMING) },
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Filled.Add,
+                    )
+                    TileButton(
+                        label = "Money Out",
+                        onClick = { onQuickLog(MoneyDirection.OUTGOING) },
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Filled.Add,
+                    )
+                }
+                if (canPin) {
+                    Spacer(Modifier.height(8.dp))
+                    TileButton(
+                        label = "Pin Money In & Out 1×1 tiles",
+                        onClick = onPinMoneyTiles,
                         modifier = Modifier.fillMaxWidth(),
-                        icon = Icons.Outlined.NotificationsActive,
+                        icon = Icons.Outlined.Widgets,
                     )
                 }
             }
         }
 
-        SectionLabel("Logging")
+        SectionLabel("Fast ways to log")
         SettingsCard {
-            ToggleRow(
-                title = "Auto-log from notifications",
-                subtitle = if (hasAccess) {
-                    "Watches bank apps, wallets & message alerts"
-                } else {
-                    "Grant Notification Access above to start logging"
-                },
-                checked = settings.enabled,
-                onCheckedChange = { on ->
-                    onUpdate { it.copy(enabled = on) }
-                    if (on && !hasAccess) onOpenAccessSettings()
-                },
+            CardRow(
+                title = "1×1 Money In / Money Out tiles",
+                subtitle = "Add them as 1×1 Quick buttons — tapping opens a tiny floating amount prompt",
             )
             CardDivider()
-            ToggleRow(
-                title = "Log incoming money",
-                subtitle = "Logged as “${MoneyNotificationListenerService.EVENT_MONEY_IN}” under ${MoneyNotificationListenerService.CATEGORY_FINANCE}",
-                checked = settings.logIncoming,
-                onCheckedChange = { on -> onUpdate { it.copy(logIncoming = on) } },
+            CardRow(
+                title = "Quick Settings tile (“Log Money”)",
+                subtitle = "Add to your pull-down shade to log right after paying via QR",
             )
             CardDivider()
-            ToggleRow(
-                title = "Log outgoing money",
-                subtitle = "Logged as “${MoneyNotificationListenerService.EVENT_MONEY_OUT}” under ${MoneyNotificationListenerService.CATEGORY_FINANCE}",
-                checked = settings.logOutgoing,
-                onCheckedChange = { on -> onUpdate { it.copy(logOutgoing = on) } },
+            CardRow(
+                title = "Share bank SMS or receipt",
+                subtitle = "Long-press any bank SMS → Share → log.life to auto-fill amount & merchant",
             )
+            CardDivider()
+            Column(Modifier.padding(16.dp)) {
+                Text("MacroDroid / Tasker automation (optional)", style = sheetText(15.sp, FontWeight.SemiBold))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Send broadcast action with string extra “text” to auto-log bank/wallet notifications without special permissions:",
+                    style = sheetText(13.sp, color = HomeInkSecondary, lineHeight = 18.sp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    MoneyLogHelper.ACTION_LOG_MONEY_TEXT,
+                    style = sheetMono(12.sp, color = HomeInk),
+                )
+                Spacer(Modifier.height(10.dp))
+                TileButton(
+                    label = "Copy intent action",
+                    onClick = onCopyIntentAction,
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Outlined.ContentCopy,
+                )
+            }
         }
 
-        SectionLabel("Test a notification")
+        SectionLabel("Test SMS parser")
         SettingsCard {
             Column(Modifier.padding(16.dp)) {
                 OutlinedTextField(
@@ -177,9 +218,9 @@ fun MoneyAutoLogContent(
                     Spacer(Modifier.height(10.dp))
                     if (sampleResult != null) {
                         val eventName = if (sampleResult.direction == MoneyDirection.INCOMING) {
-                            MoneyNotificationListenerService.EVENT_MONEY_IN
+                            MoneyLogHelper.EVENT_MONEY_IN
                         } else {
-                            MoneyNotificationListenerService.EVENT_MONEY_OUT
+                            MoneyLogHelper.EVENT_MONEY_OUT
                         }
                         Text(
                             "Matches $eventName · ${sampleResult.summary}",
@@ -207,22 +248,24 @@ fun MoneyAutoLogContent(
             Icon(Icons.Outlined.Info, contentDescription = null, tint = HomeInkSecondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.size(12.dp))
             Text(
-                "Everything runs 100% locally on your phone. OTPs, promos, failed payments, and balance-only alerts are ignored, and duplicate bank + SMS alerts for the same transaction within 2 minutes are logged once.",
+                "Everything runs 100% locally on your phone with no sensitive SMS or notification permissions.",
                 style = sheetText(13.sp, color = HomeInkSecondary, lineHeight = 18.sp),
             )
         }
     }
 }
 
-@Preview(showBackground = true, widthDp = 360, heightDp = 900)
+@Preview(showBackground = true, widthDp = 360, heightDp = 1000)
 @Composable
 private fun MoneyAutoLogPreview() {
     LoglifeTheme {
         MoneyAutoLogContent(
             settings = MoneyAutoLogSettings(enabled = true),
-            hasAccess = false,
+            canPin = true,
             onBack = {},
-            onOpenAccessSettings = {},
+            onQuickLog = {},
+            onPinMoneyTiles = {},
+            onCopyIntentAction = {},
             onUpdate = {},
         )
     }

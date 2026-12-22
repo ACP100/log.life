@@ -98,8 +98,8 @@ fun EventDetailScreen(
             folderColor = { name -> types.firstOrNull { it.category == name }?.let { eventColor(it.color, name) } },
             onDismiss = { editing = false },
             existing = type,
-            onCreate = { name, _, colorHex, folder, pinned ->
-                viewModel.updateEvent(name, colorHex, folder, pinned).also { if (it) editing = false }
+            onCreate = { name, _, colorHex, folder, pinned, emoji ->
+                viewModel.updateEvent(name, colorHex, folder, pinned, emoji).also { if (it) editing = false }
             }
         )
     }

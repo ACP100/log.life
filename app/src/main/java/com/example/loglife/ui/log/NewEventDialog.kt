@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,7 +69,10 @@ import kotlinx.coroutines.launch
 import com.example.loglife.ui.theme.sheetText
 import com.example.loglife.ui.components.EventMarker
 import com.example.loglife.ui.components.PillSwitch
+import com.example.loglife.util.QuickEventEmojis
+import com.example.loglife.util.customEmojiOrNull
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NewEventDialog(
     initialName: String,
@@ -77,7 +82,7 @@ internal fun NewEventDialog(
     onDismiss: () -> Unit,
     /** Edit mode: prefills from this event, hides the type choice (existing logs depend on it) and says Save. */
     existing: EventType? = null,
-    onCreate: suspend (name: String, isSession: Boolean, colorHex: String, folder: String?, pinned: Boolean) -> Boolean
+    onCreate: suspend (name: String, isSession: Boolean, colorHex: String, folder: String?, pinned: Boolean, emoji: String?) -> Boolean
 ) {
     var name by remember { mutableStateOf(initialName) }
     var isSession by remember { mutableStateOf(existing?.eventMode?.let { it == EventMode.DURATION } ?: true) }
@@ -87,6 +92,7 @@ internal fun NewEventDialog(
                 ?: EventSwatches.first()
         )
     }
+    var emoji by remember { mutableStateOf(existing?.icon.customEmojiOrNull() ?: "") }
     var folder by remember { mutableStateOf(initialFolder) }
     var newFolderMode by remember { mutableStateOf(false) }
     var pinned by remember { mutableStateOf(existing?.pinned ?: false) }
@@ -178,6 +184,46 @@ internal fun NewEventDialog(
                 }
             }
 
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FieldLabel("Tile emoji (optional)")
+                    Spacer(Modifier.weight(1f))
+                    if (emoji.isNotEmpty()) {
+                        Text(
+                            "Clear",
+                            style = sheetText(12.sp, FontWeight.SemiBold, HomeAccent),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { emoji = "" }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                OutlinedInput(
+                    value = emoji,
+                    onValueChange = { emoji = it.trim().take(6) },
+                    placeholder = "Type any emoji or pick below",
+                    highlighted = false,
+                    description = "Tile emoji"
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    QuickEventEmojis.forEach { candidate ->
+                        val selected = emoji == candidate
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (selected) HomeInk else HomeSurface)
+                                .border(1.dp, if (selected) HomeInk else SheetDivider, RoundedCornerShape(11.dp))
+                                .clickable { emoji = if (selected) "" else candidate },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(candidate, fontSize = 18.sp)
+                        }
+                    }
+                }
+            }
+
             Column(
                 Modifier
                     .clip(RoundedCornerShape(16.dp))
@@ -234,7 +280,14 @@ internal fun NewEventDialog(
                 onClick = {
                     saving = true
                     scope.launch {
-                        val ok = onCreate(name, isSession, swatch.hex, folder?.takeIf { it.isNotBlank() }, pinned)
+                        val ok = onCreate(
+                            name,
+                            isSession,
+                            swatch.hex,
+                            folder?.takeIf { it.isNotBlank() },
+                            pinned,
+                            emoji.customEmojiOrNull(),
+                        )
                         saving = false
                         if (!ok) duplicate = true
                     }

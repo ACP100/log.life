@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -69,6 +70,7 @@ import com.example.loglife.data.model.EventMode
 import com.example.loglife.data.model.EventType
 import com.example.loglife.notifications.MoneyDirection
 import com.example.loglife.ui.log.LogSheet
+import com.example.loglife.ui.share.ShareDaySheet
 import com.example.loglife.ui.theme.FigtreeFamily
 import com.example.loglife.ui.theme.HomeAccent
 import com.example.loglife.ui.theme.HomeBackground
@@ -128,6 +130,7 @@ fun HomeScreen(
     val showMoneyStrip by viewModel.showMoneyStrip.collectAsStateWithLifecycle()
     var logSheetOpen by rememberSaveable { mutableStateOf(false) }
     var planOpen by rememberSaveable { mutableStateOf(false) }
+    var shareDayOpen by rememberSaveable { mutableStateOf(false) }
     var quickMoneyDirection by rememberSaveable { mutableStateOf<MoneyDirection?>(null) }
     var selectedPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedLogId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -186,9 +189,18 @@ fun HomeScreen(
         onRetry = viewModel::retryLoad,
         onOpenSettings = onOpenSettings,
         onOpenPeriod = onOpenPeriod,
+        onShareDay = { shareDayOpen = true },
         moneySummary = if (showMoneyStrip) monthMoneySummary else null,
         onQuickLogMoney = { quickMoneyDirection = it },
     )
+
+    if (shareDayOpen) {
+        ShareDaySheet(
+            date = date,
+            logs = todayEvents.orEmpty(),
+            onDismiss = { shareDayOpen = false },
+        )
+    }
 
     quickMoneyDirection?.let { direction ->
         QuickMoneyDialog(
@@ -305,6 +317,7 @@ fun HomeScreenContent(
     onRetry: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenPeriod: (HistoryPeriod) -> Unit = {},
+    onShareDay: () -> Unit = {},
     moneySummary: MonthMoneySummary? = null,
     onQuickLogMoney: (MoneyDirection) -> Unit = {},
 ) {
@@ -341,7 +354,7 @@ fun HomeScreenContent(
                 .fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp)
         ) {
-            item(key = "header") { Header(date, onOpenSettings) }
+            item(key = "header") { Header(date, onShareDay, onOpenSettings) }
             // Today is the Day stop; the other periods open History, same as pinching out.
             item(key = "periods") {
                 PeriodSwitcher(
@@ -464,12 +477,15 @@ private const val UNDO_WINDOW_MILLIS = 5_000L
 private val headerDateFormatter = DateTimeFormatter.ofPattern("EEEE · d MMMM", Locale.getDefault())
 
 @Composable
-private fun Header(date: LocalDate, onOpenSettings: () -> Unit) {
+private fun Header(date: LocalDate, onShareDay: () -> Unit, onOpenSettings: () -> Unit) {
     Row(verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(headerDateFormatter.format(date), style = text(13.sp, FontWeight.Medium, HomeInkSecondary))
             Spacer(Modifier.height(2.dp))
             Text("Today", style = text(32.sp, FontWeight.Bold, HomeInk))
+        }
+        IconButton(onClick = onShareDay) {
+            Icon(Icons.Outlined.Share, contentDescription = "Share day", tint = HomeInkSecondary)
         }
         IconButton(onClick = onOpenSettings) {
             Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = HomeInkSecondary)

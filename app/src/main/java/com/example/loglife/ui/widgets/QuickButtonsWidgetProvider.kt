@@ -55,6 +55,7 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
             name: String,
             color: Int,
             isSession: Boolean,
+            emoji: String? = null,
         ): RemoteViews {
             val palette = WidgetStyle.palette(context)
             val views = RemoteViews(context.packageName, R.layout.quick_buttons_widget)
@@ -63,8 +64,16 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
             slot.setTextViewText(R.id.qb_label, name)
             slot.setDayNight(context, R.id.qb_circle, "setColorFilter", palette.card)
             slot.setInt(R.id.qb_circle, "setImageAlpha", WidgetStyle.opacityAlpha(context))
-            slot.setImageViewResource(R.id.qb_dot, WidgetStyle.dotRes(isSession, big = true))
-            slot.setInt(R.id.qb_dot, "setColorFilter", color)
+            if (emoji != null) {
+                slot.setViewVisibility(R.id.qb_dot, View.GONE)
+                slot.setViewVisibility(R.id.qb_emoji, View.VISIBLE)
+                slot.setTextViewText(R.id.qb_emoji, emoji)
+            } else {
+                slot.setViewVisibility(R.id.qb_emoji, View.GONE)
+                slot.setViewVisibility(R.id.qb_dot, View.VISIBLE)
+                slot.setImageViewResource(R.id.qb_dot, WidgetStyle.dotRes(isSession, big = true))
+                slot.setInt(R.id.qb_dot, "setColorFilter", color)
+            }
             views.addView(R.id.qb_root, slot)
             return views
         }
@@ -176,8 +185,16 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
             slot.setDayNight(context, R.id.qb_circle, "setColorFilter",
                 if (running) palette.ink else palette.card)
             if (!running) slot.setInt(R.id.qb_circle, "setImageAlpha", WidgetStyle.opacityAlpha(context))
-            slot.setImageViewResource(R.id.qb_dot, WidgetStyle.dotRes(tile.isSession, big = true))
-            slot.setInt(R.id.qb_dot, "setColorFilter", tile.color)
+            if (tile.emoji != null && !undoing) {
+                slot.setViewVisibility(R.id.qb_dot, View.GONE)
+                slot.setViewVisibility(R.id.qb_emoji, View.VISIBLE)
+                slot.setTextViewText(R.id.qb_emoji, tile.emoji)
+            } else {
+                slot.setViewVisibility(R.id.qb_emoji, View.GONE)
+                slot.setViewVisibility(R.id.qb_dot, View.VISIBLE)
+                slot.setImageViewResource(R.id.qb_dot, WidgetStyle.dotRes(tile.isSession, big = true))
+                slot.setInt(R.id.qb_dot, "setColorFilter", tile.color)
+            }
             slot.setDayNight(context, R.id.qb_timer, "setTextColor", palette.onInk)
             if (undoing) {
                 // Undo window: the button turns the event colour with a countdown.
@@ -195,8 +212,10 @@ class QuickButtonsWidgetProvider : AppWidgetProvider() {
                 val elapsed = System.currentTimeMillis() - tile.runningSince!!
                 slot.setChronometer(R.id.qb_timer, SystemClock.elapsedRealtime() - elapsed, null, true)
                 slot.setViewVisibility(R.id.qb_timer, View.VISIBLE)
-                // Smaller dot so dot + timer fit in the disc.
-                slot.setImageViewResource(R.id.qb_dot, R.drawable.wl_dot_filled)
+                // Smaller dot so dot + timer fit in the disc (when using dot rather than emoji).
+                if (tile.emoji == null) {
+                    slot.setImageViewResource(R.id.qb_dot, R.drawable.wl_dot_filled)
+                }
             }
             val verb = when {
                 undoing -> "Undo"

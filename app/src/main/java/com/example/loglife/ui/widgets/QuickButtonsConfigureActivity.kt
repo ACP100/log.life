@@ -61,6 +61,7 @@ import com.example.loglife.ui.theme.LoglifeTheme
 import com.example.loglife.ui.theme.eventColor
 import com.example.loglife.ui.theme.sheetMono
 import com.example.loglife.ui.theme.sheetText
+import com.example.loglife.util.customEmojiOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -312,7 +313,12 @@ private fun PickRow(type: EventType, position: Int?, enabled: Boolean, onClick: 
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        EventMarker(eventColor(type.color, type.category), isSession, 11.dp)
+        val emoji = type.icon.customEmojiOrNull()
+        if (emoji != null) {
+            Text(emoji, fontSize = 18.sp)
+        } else {
+            EventMarker(eventColor(type.color, type.category), isSession, 11.dp)
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(

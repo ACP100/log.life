@@ -48,6 +48,7 @@ object WidgetSync {
         EventLogWidgetProvider::class.java,
         QuickButtonsWidgetProvider::class.java,
         TodayStatsWidgetProvider::class.java,
+        SpendingWidgetProvider::class.java,
     )
 
     /** Re-render every placed widget, and the session notifications.

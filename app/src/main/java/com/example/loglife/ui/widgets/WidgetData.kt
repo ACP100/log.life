@@ -8,6 +8,7 @@ import com.example.loglife.data.model.EventMode
 import com.example.loglife.data.model.EventType
 import com.example.loglife.ui.theme.eventColor
 import com.example.loglife.util.ClockFormat
+import com.example.loglife.util.customEmojiOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -44,6 +45,8 @@ object WidgetData {
         val runningSince: Long?,
         /** Most recent start of any log of this type, or null if never logged. */
         val lastStart: Long?,
+        /** Optional custom emoji replacing the colour dot on tiles. */
+        val emoji: String? = null,
     ) {
         val isRunning: Boolean get() = runningSince != null
     }
@@ -229,6 +232,7 @@ object WidgetData {
         isSession = eventMode == EventMode.DURATION,
         runningSince = runningSince,
         lastStart = lastStart,
+        emoji = icon.customEmojiOrNull(),
     )
 
     fun colorOf(type: EventType): Int = eventColor(type.color, type.category).toArgb()

@@ -242,7 +242,7 @@ class EventDetailViewModel @Inject constructor(
     }
 
     /** Returns false when another event already has [name]. */
-    suspend fun updateEvent(name: String, colorHex: String, folder: String?, pinned: Boolean): Boolean =
+    suspend fun updateEvent(name: String, colorHex: String, folder: String?, pinned: Boolean, emoji: String? = null): Boolean =
         withContext(Dispatchers.IO) {
             val id = typeId.value ?: return@withContext false
             val type = typeRepository.getEventTypeById(id) ?: return@withContext false
@@ -254,6 +254,7 @@ class EventDetailViewModel @Inject constructor(
                 type.copy(
                     name = clean,
                     color = colorHex,
+                    icon = emoji?.trim()?.takeIf { it.isNotEmpty() } ?: "",
                     category = folder?.trim()?.takeIf { it.isNotEmpty() },
                     pinned = pinned,
                     updatedAt = System.currentTimeMillis()

@@ -9,6 +9,7 @@ enum class WidgetKind(val title: String, val provider: Class<*>) {
     DECK("Quick log deck", EventLogWidgetProvider::class.java),
     BUTTONS("Quick buttons", QuickButtonsWidgetProvider::class.java),
     TODAY("Today", TodayStatsWidgetProvider::class.java),
+    SPENDING("Spending", SpendingWidgetProvider::class.java),
 }
 
 /** One widget on the home screen and its size in launcher cells. */
@@ -28,8 +29,15 @@ object WidgetPlacement {
                 .takeIf { it > 0 } ?: opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
             PlacedWidget(
                 id,
-                cells(width, default = if (kind == WidgetKind.BUTTONS) 1 else 4),
-                cells(height, default = if (kind == WidgetKind.BUTTONS) 1 else 2),
+                cells(width, default = when (kind) {
+                    WidgetKind.BUTTONS -> 1
+                    WidgetKind.SPENDING -> 2
+                    else -> 4
+                }),
+                cells(height, default = when (kind) {
+                    WidgetKind.BUTTONS, WidgetKind.SPENDING -> 1
+                    else -> 2
+                }),
             )
         }
     } catch (_: Exception) {
