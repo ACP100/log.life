@@ -10,6 +10,7 @@ import com.example.loglife.data.model.EventMode
 import com.example.loglife.data.model.EventType
 import com.example.loglife.ui.home.formatMoneyAmount
 import com.example.loglife.ui.widgets.WidgetSync
+import com.example.loglife.util.customEmojiOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -24,6 +25,8 @@ object MoneyLogHelper {
     const val EVENT_MONEY_IN = "Money In"
     const val EVENT_MONEY_OUT = "Money Out"
     const val CATEGORY_FINANCE = "Finance"
+    const val EMOJI_MONEY_IN = "📈"
+    const val EMOJI_MONEY_OUT = "📉"
     private const val COLOR_MONEY_IN = "#2E9E6B"
     private const val COLOR_MONEY_OUT = "#C25050"
 
@@ -33,6 +36,9 @@ object MoneyLogHelper {
     const val EXTRA_APP = "app"
 
     private val deduplicator = MoneyDeduplicator()
+
+    fun defaultEmojiFor(direction: MoneyDirection): String =
+        if (direction == MoneyDirection.INCOMING) EMOJI_MONEY_IN else EMOJI_MONEY_OUT
 
     fun isMoneyEventName(name: String): Boolean =
         name.equals(EVENT_MONEY_IN, ignoreCase = true) ||
@@ -46,11 +52,18 @@ object MoneyLogHelper {
 
     suspend fun ensureMoneyEventType(app: LogLifeApplication, direction: MoneyDirection): Long {
         val name = if (direction == MoneyDirection.INCOMING) EVENT_MONEY_IN else EVENT_MONEY_OUT
+        val defaultEmoji = defaultEmojiFor(direction)
         val existing = app.eventTypeRepository.getEventTypeByName(name)
         if (existing != null) {
-            if (existing.archived) {
+            val needsUnarchive = existing.archived
+            val needsDefaultEmoji = existing.icon.customEmojiOrNull() == null
+            if (needsUnarchive || needsDefaultEmoji) {
                 app.eventTypeRepository.updateEventType(
-                    existing.copy(archived = false, updatedAt = System.currentTimeMillis())
+                    existing.copy(
+                        archived = false,
+                        icon = if (needsDefaultEmoji) defaultEmoji else existing.icon,
+                        updatedAt = System.currentTimeMillis(),
+                    )
                 )
             }
             return existing.id
@@ -58,7 +71,7 @@ object MoneyLogHelper {
         return app.eventTypeRepository.insertEventType(
             EventType(
                 name = name,
-                icon = if (direction == MoneyDirection.INCOMING) "arrow_downward" else "arrow_upward",
+                icon = defaultEmoji,
                 eventMode = EventMode.INSTANT,
                 category = CATEGORY_FINANCE,
                 showInWidget = false,

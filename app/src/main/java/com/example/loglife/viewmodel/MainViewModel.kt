@@ -24,6 +24,7 @@ import com.example.loglife.ui.home.buildMonthMoneySummary
 import com.example.loglife.ui.home.formatMoneyAmount
 import com.example.loglife.ui.widgets.WidgetSync
 import com.example.loglife.util.DateTimeUtils
+import com.example.loglife.util.customEmojiOrNull
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -295,16 +296,24 @@ class MainViewModel @Inject constructor(
                 MoneyLogHelper.EVENT_MONEY_OUT
             }
             val existing = typeRepository.getEventTypeByName(name)
+            val defaultEmoji = MoneyLogHelper.defaultEmojiFor(direction)
             val typeId = if (existing != null) {
-                if (existing.archived) {
-                    typeRepository.updateEventType(existing.copy(archived = false, updatedAt = now))
+                val needsEmoji = existing.icon.customEmojiOrNull() == null
+                if (existing.archived || needsEmoji) {
+                    typeRepository.updateEventType(
+                        existing.copy(
+                            archived = false,
+                            icon = if (needsEmoji) defaultEmoji else existing.icon,
+                            updatedAt = now,
+                        )
+                    )
                 }
                 existing.id
             } else {
                 typeRepository.insertEventType(
                     EventType(
                         name = name,
-                        icon = if (direction == MoneyDirection.INCOMING) "arrow_downward" else "arrow_upward",
+                        icon = defaultEmoji,
                         eventMode = EventMode.INSTANT,
                         category = MoneyLogHelper.CATEGORY_FINANCE,
                         showInWidget = false,

@@ -3,4 +3,7 @@
     <cache-path
         name="shared_stories"
         path="stories/" />
+    <cache-path
+        name="apk_updates"
+        path="updates/" />
 </paths>

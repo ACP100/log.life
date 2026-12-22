@@ -33,6 +33,16 @@ jobs:
         sed -i "s/versionName = .*/versionName = \"$VERSION\"/" app/build.gradle.kts
         grep -n "versionCode\|versionName" app/build.gradle.kts
 
+    - name: Restore persistent keystore (if configured)
+      env:
+        KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      run: |
+        if [ -n "$KEYSTORE_B64" ]; then
+          mkdir -p ~/.android
+          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          echo "Restored persistent keystore for in-place updates"
+        fi
+
     - name: Build APK
       run: ./gradlew assembleDebug --no-daemon
 

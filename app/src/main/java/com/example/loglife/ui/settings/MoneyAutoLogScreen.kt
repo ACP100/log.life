@@ -150,7 +150,7 @@ fun MoneyAutoLogContent(
                 if (canPin) {
                     Spacer(Modifier.height(8.dp))
                     TileButton(
-                        label = "Pin Money In & Out 1×1 tiles",
+                        label = "Pin 📉 Out & 📈 In 1×1 tiles",
                         onClick = onPinMoneyTiles,
                         modifier = Modifier.fillMaxWidth(),
                         icon = Icons.Outlined.Widgets,

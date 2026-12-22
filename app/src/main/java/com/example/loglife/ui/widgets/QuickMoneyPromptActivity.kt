@@ -200,7 +200,8 @@ private fun QuickMoneyPromptCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Log money",
+                    if (direction == MoneyDirection.INCOMING) "${MoneyLogHelper.EMOJI_MONEY_IN} Money In"
+                    else "${MoneyLogHelper.EMOJI_MONEY_OUT} Money Out",
                     style = sheetText(20.sp, FontWeight.Bold),
                     modifier = Modifier.weight(1f),
                 )
@@ -221,14 +222,14 @@ private fun QuickMoneyPromptCard(
             // Direction pills
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DirectionPill(
-                    label = "Money Out",
+                    label = "${MoneyLogHelper.EMOJI_MONEY_OUT} Money Out",
                     color = PromptOutColor,
                     selected = direction == MoneyDirection.OUTGOING,
                     onClick = { direction = MoneyDirection.OUTGOING },
                     modifier = Modifier.weight(1f),
                 )
                 DirectionPill(
-                    label = "Money In",
+                    label = "${MoneyLogHelper.EMOJI_MONEY_IN} Money In",
                     color = PromptInColor,
                     selected = direction == MoneyDirection.INCOMING,
                     onClick = { direction = MoneyDirection.INCOMING },
@@ -239,7 +240,7 @@ private fun QuickMoneyPromptCard(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
-                label = { Text("Amount ($currency)") },
+                label = { Text("Price ($currency)") },
                 placeholder = { Text("500") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

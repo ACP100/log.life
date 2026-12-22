@@ -25,16 +25,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -42,9 +46,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +71,11 @@ import com.example.loglife.data.settings.AppSettings
 import com.example.loglife.data.settings.ConcurrentPolicy
 import com.example.loglife.data.settings.ThemeMode
 import com.example.loglife.data.settings.WeekStart
+import com.example.loglife.data.update.AppUpdater
+import com.example.loglife.data.update.ReleaseUpdate
+import com.example.loglife.data.update.UpdateCheckResult
+import kotlinx.coroutines.launch
+import java.io.File
 import com.example.loglife.ui.components.CardDivider
 import com.example.loglife.ui.components.CardRow
 import com.example.loglife.ui.components.IconTile
@@ -150,18 +161,49 @@ fun SettingsScreen(
     }
 
     var showLicences by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val installedVersion = remember { versionName(context) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<ReleaseUpdate?>(null) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var downloadedApk by remember { mutableStateOf<File?>(null) }
+
+    fun checkForUpdates() {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        scope.launch {
+            val result = AppUpdater.checkForUpdate(installedVersion)
+            checkingUpdate = false
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    downloadedApk = null
+                    downloadProgress = 0f
+                    availableUpdate = result.release
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    snackbar.showSnackbar("You’re on the latest version (v$installedVersion)")
+                }
+                is UpdateCheckResult.Error -> {
+                    snackbar.showSnackbar("Update check failed: ${result.message}")
+                }
+            }
+        }
+    }
 
     Box {
         SettingsContent(
             settings = settings,
             counts = counts,
             placedWidgets = placedWidgets,
-            versionName = remember { versionName(context) },
+            versionName = installedVersion,
+            checkingUpdate = checkingUpdate,
             onUpdate = viewModel::update,
             onEnableNotifications = ::enableNotifications,
             onOpenEvents = onOpenEvents,
             onOpenWidgets = onOpenWidgets,
             onOpenMoneyAutoLog = onOpenMoneyAutoLog,
+            onCheckForUpdates = ::checkForUpdates,
             onExportCsv = { exportCsv.launch(viewModel.suggestedFileName(BackupRepository.Format.CSV)) },
             onExportJson = { exportJson.launch(viewModel.suggestedFileName(BackupRepository.Format.JSON)) },
             onRestore = { restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
@@ -171,6 +213,87 @@ fun SettingsScreen(
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp)) { data ->
             HomeSnackbar(message = data.visuals.message, actionLabel = null, onAction = {})
         }
+    }
+
+    availableUpdate?.let { release ->
+        AlertDialog(
+            onDismissRequest = { if (!downloadingUpdate) availableUpdate = null },
+            title = { Text("Update available · ${release.tagName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (release.releaseNotes.isNotBlank()) {
+                        Text(
+                            release.releaseNotes,
+                            style = sheetText(13.sp, color = HomeInkSecondary, lineHeight = 18.sp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                        )
+                    } else {
+                        Text(
+                            "A newer build (${release.tagName}) is ready on GitHub Releases.",
+                            style = sheetText(14.sp, color = HomeInkSecondary),
+                        )
+                    }
+                    if (downloadingUpdate) {
+                        LinearProgressIndicator(
+                            progress = { downloadProgress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "Downloading… ${(downloadProgress * 100).toInt()}%",
+                            style = sheetMono(12.sp, color = HomeInkSecondary),
+                        )
+                    } else if (downloadedApk != null) {
+                        Text(
+                            "Downloaded! Tap Install to update.",
+                            style = sheetText(13.sp, FontWeight.SemiBold, HomeInk),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                val apk = downloadedApk
+                TextButton(
+                    enabled = !downloadingUpdate,
+                    onClick = {
+                        if (apk != null && apk.exists()) {
+                            AppUpdater.installApk(context, apk)
+                        } else {
+                            downloadingUpdate = true
+                            downloadProgress = 0f
+                            scope.launch {
+                                val file = AppUpdater.downloadApk(context, release) { p ->
+                                    downloadProgress = p
+                                }
+                                downloadingUpdate = false
+                                if (file != null) {
+                                    downloadedApk = file
+                                    AppUpdater.installApk(context, file)
+                                } else {
+                                    availableUpdate = null
+                                    snackbar.showSnackbar("Download failed. Try again.")
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        when {
+                            downloadingUpdate -> "Downloading…"
+                            apk != null -> "Install"
+                            else -> "Download & install"
+                        },
+                        color = HomeAccent,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !downloadingUpdate, onClick = { availableUpdate = null }) {
+                    Text("Later")
+                }
+            },
+        )
     }
 
     pendingRestore?.let { pending ->
@@ -198,11 +321,13 @@ fun SettingsContent(
     counts: DataCounts,
     placedWidgets: Int,
     versionName: String,
+    checkingUpdate: Boolean = false,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onEnableNotifications: ((AppSettings) -> AppSettings) -> Unit,
     onOpenEvents: () -> Unit,
     onOpenWidgets: () -> Unit,
     onOpenMoneyAutoLog: () -> Unit,
+    onCheckForUpdates: () -> Unit = {},
     onExportCsv: () -> Unit,
     onExportJson: () -> Unit,
     onRestore: () -> Unit,
@@ -367,6 +492,14 @@ fun SettingsContent(
                 subtitle = "Replaces everything on this phone",
                 icon = Icons.Outlined.Restore,
                 onClick = onRestore,
+            )
+            CardDivider()
+            NavRow(
+                title = "Check for updates",
+                subtitle = "Download latest build from GitHub",
+                value = if (checkingUpdate) "Checking…" else "v$versionName",
+                icon = Icons.Outlined.SystemUpdate,
+                onClick = onCheckForUpdates,
             )
         }
 
