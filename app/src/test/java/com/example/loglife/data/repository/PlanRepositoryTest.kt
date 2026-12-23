@@ -88,4 +88,17 @@ class PlanRepositoryTest {
         db.eventTypeDao().update(type.copy(archived = true))
         assertThat(repo.getPendingForDayFlow(monday).first()).isEmpty()
     }
+
+    @Test
+    fun `upcoming plans include tomorrow and deduplicate repeating series`() = runBlocking {
+        // One-off plan for tomorrow
+        val tomorrow = monday.plusDays(1)
+        repo.createPlan(typeId, at(tomorrow, 20), 0, emptyList(), now = at(monday, 8))
+        // Repeating plan every Monday (creates 2 rows in the 14-day window)
+        repo.createPlan(typeId, at(monday, 9), 0, listOf(DayOfWeek.MONDAY.value), now = at(monday, 8))
+
+        val upcoming = repo.getUpcomingPendingFlow(monday).first()
+        // Should show Monday 09:00 (first repeating occurrence) + Tuesday 20:00 (one-off), NOT next Monday
+        assertThat(upcoming.map { it.plan.plannedAt }).containsExactly(at(monday, 9), at(tomorrow, 20)).inOrder()
+    }
 }

@@ -55,6 +55,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import com.example.loglife.data.dao.PlanWithType
 import com.example.loglife.data.repository.repeatDayNames
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import com.example.loglife.ui.theme.HomeAccent
 import com.example.loglife.ui.theme.HomeBackground
 import com.example.loglife.ui.theme.HomeDestructive
@@ -290,17 +295,35 @@ internal fun PlannedSection(
     }
 }
 
+private val futurePlanDayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+
+private fun planDayPrefix(plannedAt: Long, now: Long): String? {
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val day = Instant.ofEpochMilli(plannedAt).atZone(zone).toLocalDate()
+    return when {
+        day <= today -> null
+        day == today.plusDays(1) -> "Tomorrow"
+        else -> day.format(futurePlanDayFormat)
+    }
+}
+
 @Composable
 private fun PlannedRow(item: PlanWithType, now: Long, onStart: () -> Unit, onOpen: () -> Unit) {
     val plannedAt = item.plan.plannedAt
     val late = plannedAt <= now
     val lateMinutes = ((now - plannedAt) / 60_000L).coerceAtLeast(0L)
     val rust = HomeAccent
+    val dayPrefix = planDayPrefix(plannedAt, now)
     val category = item.eventType.category ?: "Uncategorised"
     val subtitle = when {
         late -> "Not started · ${lateMinutes}m late"
-        item.plan.remindOffsetMin == null -> "$category · no reminder"
-        else -> "$category · reminds at ${formatClock(plannedAt + item.plan.remindOffsetMin * 60_000L)}"
+        item.plan.remindOffsetMin == null -> listOfNotNull(dayPrefix, category, "no reminder").joinToString(" · ")
+        else -> listOfNotNull(
+            dayPrefix,
+            if (dayPrefix == null) category else null,
+            "reminds at ${formatClock(plannedAt + item.plan.remindOffsetMin * 60_000L)}"
+        ).joinToString(" · ")
     }
     Row(
         modifier = Modifier
@@ -353,12 +376,13 @@ internal fun PlanActionsDialog(
     onDismiss: () -> Unit
 ) {
     val repeats = item.plan.repeatDayNames
+    val dayLabel = planDayPrefix(item.plan.plannedAt, System.currentTimeMillis()) ?: "today"
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("${item.eventType.name} at ${formatClock(item.plan.plannedAt)}", style = text(17.sp, FontWeight.SemiBold)) },
         text = {
             Text(
-                if (repeats.isEmpty()) "Planned for today." else "Repeats every $repeats.",
+                if (repeats.isEmpty()) "Planned for $dayLabel." else "Repeats every $repeats.",
                 style = text(14.sp, color = HomeInkSecondary)
             )
         },

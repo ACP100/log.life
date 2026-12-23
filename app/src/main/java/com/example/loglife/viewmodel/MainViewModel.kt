@@ -85,9 +85,9 @@ class MainViewModel @Inject constructor(
 
     fun retryLoad() { reload.value++ }
 
-    /** Pending plans for the current day, earliest first. */
+    /** Pending plans from today onward (earliest first, one next row per repeating series). */
     val plannedToday: StateFlow<List<PlanWithType>> = currentDay
-        .flatMapLatest { planRepository.getPendingForDayFlow(it) }
+        .flatMapLatest { planRepository.getUpcomingPendingFlow(it) }
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

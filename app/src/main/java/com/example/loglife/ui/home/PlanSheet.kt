@@ -1,8 +1,11 @@
 package com.example.loglife.ui.home
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -28,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,14 +48,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.loglife.data.model.EventType
 import com.example.loglife.data.model.EventMode
+import com.example.loglife.notifications.PlanReminders
+import com.example.loglife.notifications.SessionNotifications
 import com.example.loglife.ui.components.EventMarker
 import com.example.loglife.ui.log.DateTimeButton
 import com.example.loglife.ui.log.DatePick
 import com.example.loglife.ui.log.TimePick
 import com.example.loglife.ui.log.dateLabel
 import com.example.loglife.ui.log.AccentButton
+import com.example.loglife.ui.theme.HomeAccent
 import com.example.loglife.ui.theme.HomeBackground
 import com.example.loglife.ui.theme.HomeInk
 import com.example.loglife.ui.theme.HomeInkSecondary
@@ -114,13 +124,26 @@ internal fun PlanSheet(
     var repeatOpen by remember { mutableStateOf(false) }
     var repeatDays by remember { mutableStateOf(emptySet<Int>()) }
 
-    var pendingSave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canPost by remember { mutableStateOf(SessionNotifications.canPost(context)) }
+    var canExact by remember { mutableStateOf(PlanReminders.canScheduleExact(context)) }
+    var askedNotifOnce by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canPost = SessionNotifications.canPost(context)
+                canExact = PlanReminders.canScheduleExact(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
-        val action = pendingSave
-        pendingSave = null
-        action?.invoke()
+        canPost = SessionNotifications.canPost(context)
     }
 
     val event = events.firstOrNull { it.id == eventId }
@@ -246,6 +269,44 @@ internal fun PlanSheet(
                 },
                 style = sheetText(12.sp, color = HomeInkSecondary)
             )
+            if (remind.minutes != null && !canPost) {
+                Spacer(Modifier.height(10.dp))
+                PermissionBanner(
+                    title = "Notifications are off",
+                    subtitle = "Tap to allow alerts so this plan can notify you.",
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedNotifOnce) {
+                            askedNotifOnce = true
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                )
+            } else if (remind.minutes != null && !canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Spacer(Modifier.height(10.dp))
+                PermissionBanner(
+                    title = "Exact alarms are off",
+                    subtitle = "Tap to allow 'Alarms & reminders' so alerts fire right on time.",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                            )
+                        }
+                    }
+                )
+            }
 
             Spacer(Modifier.height(20.dp))
             RepeatRow(
@@ -271,22 +332,21 @@ internal fun PlanSheet(
             }
 
             Spacer(Modifier.height(24.dp))
+            if (!canSave && event != null) {
+                Text(
+                    "Pick a time in the future to save this plan.",
+                    style = sheetText(12.sp, color = HomeAccent)
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             AccentButton(
                 label = "Plan for $timeLabel",
                 enabled = canSave,
                 height = 60.dp,
                 onClick = {
                     val id = eventId ?: return@AccentButton
-                    val save = { onSave(id, startMillis, remind.minutes, repeatDays.sorted()) }
-                    val needsPermission = remind.minutes != null &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    if (needsPermission) {
-                        pendingSave = save
-                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        save()
-                    }
+                    // Always save immediately so permission dialogs can never drop the plan.
+                    onSave(id, startMillis, remind.minutes, repeatDays.sorted())
                 }
             )
         }
@@ -408,4 +468,24 @@ private fun ChoiceChip(label: String, selected: Boolean, modifier: Modifier, onC
 @Composable
 private fun SectionLabel(text: String) {
     Text(text.uppercase(), style = sheetText(13.sp, FontWeight.SemiBold, HomeInkSecondary, letterSpacing = 1.sp))
+}
+
+@Composable
+private fun PermissionBanner(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(HomeAccent.copy(alpha = 0.12f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = sheetText(13.sp, FontWeight.SemiBold, HomeAccent))
+            Text(subtitle, style = sheetText(12.sp, color = HomeInkSecondary))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text("Enable", style = sheetText(13.sp, FontWeight.SemiBold, HomeAccent))
+    }
 }

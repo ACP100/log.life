@@ -42,6 +42,21 @@ interface PlanDao {
     """)
     fun getPendingBetweenFlow(start: Long, end: Long): Flow<List<PlanWithType>>
 
+    /** All pending plans from [start] onward, earliest first, with their event. */
+    @Query("""
+        SELECT p.*,
+            et.id AS type_id, et.name AS type_name, et.icon AS type_icon,
+            et.eventMode AS type_eventMode, et.category AS type_category,
+            et.showInWidget AS type_showInWidget, et.widgetOrder AS type_widgetOrder,
+            et.color AS type_color, et.pinned AS type_pinned, et.archived AS type_archived,
+            et.createdAt AS type_createdAt, et.updatedAt AS type_updatedAt
+        FROM plans p
+        JOIN event_types et ON p.eventId = et.id
+        WHERE p.status = 'PENDING' AND et.archived = 0 AND p.plannedAt >= :start
+        ORDER BY p.plannedAt
+    """)
+    fun getPendingFromFlow(start: Long): Flow<List<PlanWithType>>
+
     @Query("""
         SELECT * FROM plans
         WHERE status = 'PENDING' AND eventId = :eventId AND plannedAt >= :start AND plannedAt < :end

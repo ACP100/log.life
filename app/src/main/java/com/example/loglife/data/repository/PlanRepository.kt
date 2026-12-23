@@ -14,6 +14,7 @@ import com.example.loglife.data.settings.ConcurrentPolicy
 import com.example.loglife.notifications.PlanReminders
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -36,6 +37,21 @@ class PlanRepository @Inject constructor(
 
     fun getPendingForDayFlow(day: LocalDate): Flow<List<PlanWithType>> =
         planDao.getPendingBetweenFlow(dayStart(day), dayStart(day.plusDays(1)))
+
+    /**
+     * All pending plans from [fromDay] onward: includes every one-off plan and
+     * the earliest upcoming occurrence of each repeating series so future plans
+     * remain visible right after saving without spamming 14 repeating rows.
+     */
+    fun getUpcomingPendingFlow(fromDay: LocalDate): Flow<List<PlanWithType>> =
+        planDao.getPendingFromFlow(dayStart(fromDay)).map { items ->
+            val seenSeries = HashSet<Triple<Long, Long, List<Int>>>()
+            items.filter { item ->
+                val p = item.plan
+                if (p.repeatDays.isEmpty()) true
+                else seenSeries.add(Triple(p.eventId, p.createdAt, p.repeatDays))
+            }
+        }
 
     /**
      * Creates the plan. A repeating plan creates one row per matching day in

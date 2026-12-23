@@ -84,14 +84,20 @@ object PlanReminders {
         }
     }
 
+    /** True when the OS allows exact Doze-proof alarms (always true below Android 12). */
+    fun canScheduleExact(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(AlarmManager::class.java) ?: return false
+        return am.canScheduleExactAlarms()
+    }
+
     private fun scheduleAlarmAt(context: Context, planId: Long, dueMillis: Long, now: Long) {
         val triggerAt = dueMillis.coerceAtLeast(now + 1_000L)
         val pi = alarmIntent(context, planId)
         try {
             val am = context.getSystemService(AlarmManager::class.java) ?: return
-            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-            if (canExact) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            if (canScheduleExact(context)) {
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, openIntent(context, planId)), pi)
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
             }
@@ -173,7 +179,9 @@ class PlanAlarmReceiver : BroadcastReceiver() {
                         val id = intent.getLongExtra(PlanReminders.EXTRA_PLAN_ID, -1L)
                         PlanReminders.fireIfPending(app, id)
                     }
-                    Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                    Intent.ACTION_BOOT_COMPLETED,
+                    Intent.ACTION_MY_PACKAGE_REPLACED,
+                    AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
                         PlanReminders.rescheduleAllPending(app)
                     }
                 }
